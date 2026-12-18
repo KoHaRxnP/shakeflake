@@ -29,8 +29,8 @@ export const INITIAL_INVENTORY: readonly InventoryEntry[] = ipaBaseSymbols.map(
     provenance: {
       sourceIds: ["ipa-chart"],
       locator: "Pulmonic consonants / Vowels chart",
-      status: "partially-verified",
-      note: "Seed entries for implementation; verify labels and expand coverage against the current official chart."
+      status: "unverified",
+      note: "Provisional seed entries; verify each label and chart position before treating as authoritative."
     }
   })
 );

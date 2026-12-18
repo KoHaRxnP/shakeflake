@@ -20,3 +20,17 @@ Parsing MUST NOT normalize input implicitly. NFC/NFD/NFKC/NFKD are explicit tran
 ## Interpretation boundary
 
 A Unicode combining mark is not automatically an IPA diacritic. Unicode properties support text processing; phonetic meaning must come from an authoritative phonetic source and an explicitly reviewed mapping.
+
+
+## Inventory indexes
+
+`createInventoryDatabase()` builds exact-sequence, code-point, stable-ID, and
+system indexes over explicitly curated entries. It validates that each entry's
+stored code-point list exactly matches its literal Unicode sequence and can
+validate provenance source IDs against a supplied source registry.
+
+When a Unicode database is supplied, `resolveUnicode()` performs a literal
+code-point join and returns Unicode names/categories as Unicode metadata only.
+It does not derive IPA/extIPA membership, labels, or phonetic features. Multiple
+inventory entries may intentionally share a sequence; lookup therefore returns
+a list rather than assuming a one-to-one mapping.

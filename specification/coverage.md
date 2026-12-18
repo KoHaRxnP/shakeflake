@@ -4,7 +4,7 @@ This document is the source of truth for what Shakeflake currently claims to sup
 
 | Area | Current state | Notes |
 |---|---|---|
-| Unicode scalar iteration | Implemented | Uses JavaScript code-point iteration. |
+| Unicode scalar iteration | Implemented | Uses JavaScript code-point iteration. |\n| UnicodeData parsing | Initial implementation | Parses the 15 UCD fields and preserves First/Last ranges; no phonetic meaning is inferred. |
 | Explicit Unicode normalization | Implemented | Caller selects NFC/NFD/NFKC/NFKD. |
 | Grapheme segmentation | Implemented with runtime support | Uses Intl.Segmenter; fallback is intentionally conservative. |
 | Loss-preserving source retention | Initial implementation | Serializer returns the original source. |

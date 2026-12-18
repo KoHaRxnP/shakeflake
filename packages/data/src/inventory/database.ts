@@ -1,0 +1,112 @@
+import type { UnicodeDatabase } from "../unicode/database.js";
+import type { InventoryEntry, InventorySystem } from "./types.js";
+import type { DataSource } from "../provenance.js";
+import { codePointsOf } from "./types.js";
+
+export interface InventoryDatabaseInput {
+  readonly entries: readonly InventoryEntry[];
+  readonly systems?: readonly InventorySystem[];
+  readonly sources?: readonly DataSource[];
+  readonly unicodeDatabase?: UnicodeDatabase;
+}
+
+export interface InventoryUnicodeMatch {
+  readonly entry: InventoryEntry;
+  readonly unicodeRecords: readonly ({ readonly codePoint: number; readonly name: string; readonly generalCategory: string } | null)[];
+}
+
+export interface InventoryDatabase {
+  readonly entryCount: number;
+  getById(id: string): InventoryEntry | null;
+  findBySequence(sequence: string): readonly InventoryEntry[];
+  findByCodePoint(codePoint: number): readonly InventoryEntry[];
+  findBySystem(system: InventorySystem): readonly InventoryEntry[];
+  resolveUnicode(entryId: string): InventoryUnicodeMatch | null;
+}
+
+/**
+ * Build indexes for explicitly curated IPA/extIPA inventory entries.
+ * Unicode records are joined only by the entry's literal code-point sequence;
+ * this function never infers phonetic membership or meaning from Unicode data.
+ */
+export function createInventoryDatabase(input: InventoryDatabaseInput): InventoryDatabase {
+  const allowedSystems = new Set(input.systems ?? ["ipa", "extipa", "shared", "unclassified"]);
+  const knownSources = input.sources ? new Set(input.sources.map(source => source.id)) : null;
+  const byId = new Map<string, InventoryEntry>();
+  const bySequence = new Map<string, InventoryEntry[]>();
+  const byCodePoint = new Map<number, InventoryEntry[]>();
+  const bySystem = new Map<InventorySystem, InventoryEntry[]>();
+
+  for (const entry of input.entries) {
+    if (!/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/i.test(entry.id)) {
+      throw new TypeError(`Invalid inventory entry id: ${entry.id}`);
+    }
+    if (byId.has(entry.id)) throw new Error(`Duplicate inventory entry id: ${entry.id}`);
+    if (!allowedSystems.has(entry.system)) throw new Error(`Unsupported inventory system: ${entry.system}`);
+    if (entry.sequence.length === 0) throw new TypeError(`Inventory entry ${entry.id} has an empty sequence.`);
+    const actualCodePoints = codePointsOf(entry.sequence);
+    if (actualCodePoints.length !== entry.codePoints.length ||
+        actualCodePoints.some((value, index) => value !== entry.codePoints[index])) {
+      throw new Error(`Code point sequence does not match literal sequence for ${entry.id}.`);
+    }
+    if (entry.provenance.sourceIds.length === 0) {
+      throw new Error(`Inventory entry ${entry.id} has no provenance source.`);
+    }
+    if (knownSources && entry.provenance.sourceIds.some(sourceId => !knownSources.has(sourceId))) {
+      throw new Error(`Inventory entry ${entry.id} references an unknown provenance source.`);
+    }
+
+    byId.set(entry.id, entry);
+    const sequenceEntries = bySequence.get(entry.sequence) ?? [];
+    sequenceEntries.push(entry);
+    bySequence.set(entry.sequence, sequenceEntries);
+    for (const codePoint of actualCodePoints) {
+      const matches = byCodePoint.get(codePoint) ?? [];
+      matches.push(entry);
+      byCodePoint.set(codePoint, matches);
+    }
+    const systemEntries = bySystem.get(entry.system) ?? [];
+    systemEntries.push(entry);
+    bySystem.set(entry.system, systemEntries);
+  }
+
+  const freezeIndex = <K>(index: Map<K, InventoryEntry[]>) =>
+    new Map([...index].map(([key, values]) => [key, Object.freeze([...values])] as const));
+  const sequenceIndex = freezeIndex(bySequence);
+  const codePointIndex = freezeIndex(byCodePoint);
+  const systemIndex = freezeIndex(bySystem);
+
+  return Object.freeze({
+    entryCount: byId.size,
+    getById(id: string) {
+      return byId.get(id) ?? null;
+    },
+    findBySequence(sequence: string) {
+      return sequenceIndex.get(sequence) ?? [];
+    },
+    findByCodePoint(codePoint: number) {
+      if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) {
+        throw new RangeError(`Invalid Unicode code point: ${codePoint}`);
+      }
+      return codePointIndex.get(codePoint) ?? [];
+    },
+    findBySystem(system: InventorySystem) {
+      return systemIndex.get(system) ?? [];
+    },
+    resolveUnicode(entryId: string) {
+      const entry = byId.get(entryId);
+      if (!entry || !input.unicodeDatabase) return null;
+      return {
+        entry,
+        unicodeRecords: entry.codePoints.map(codePoint => {
+          const record = input.unicodeDatabase!.getByCodePoint(codePoint);
+          return record ? {
+            codePoint: record.codePoint,
+            name: record.name,
+            generalCategory: record.generalCategory
+          } : null;
+        })
+      };
+    }
+  });
+}

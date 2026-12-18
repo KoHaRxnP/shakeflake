@@ -31,6 +31,36 @@ parser accepts code points in the full range U+0000..U+10FFFF, including
 surrogates. Shakeflake's text-processing APIs must separately enforce Unicode
 scalar-value rules when iterating actual text.
 
+## Fetching a versioned source snapshot
+
+Use an explicit released Unicode version; never fetch the moving `latest`
+endpoint for a reproducible snapshot:
+
+```sh
+pnpm ucd:fetch -- --version 16.0.0
+```
+
+The command downloads
+`https://www.unicode.org/Public/<version>/ucd/UnicodeData.txt`, validates
+UTF-8, record shape, strictly increasing code points, and paired range
+records, then writes:
+
+- `data/unicode/<version>/UnicodeData.txt`
+- `data/unicode/<version>/manifest.json`
+
+The manifest records the source URL, retrieval timestamp, SHA-256 digest,
+byte length, record count, and integrity method. For a stronger independent
+check, supply a SHA-256 digest obtained from a trusted release artifact:
+
+```sh
+pnpm ucd:fetch -- --version 16.0.0 --sha256 <64-hex-digest>
+```
+
+Without an expected digest, the script records that only HTTPS transport and
+structural validation were performed. Do not treat that as an independently
+verified checksum. Do not commit a snapshot until its version and digest have
+been reviewed.
+
 ## Data provenance
 
 A generated or imported UCD snapshot must record the exact Unicode version,

@@ -8,9 +8,9 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "build": "pnpm typecheck",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ucd:fetch": "node scripts/fetch-ucd.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.3",

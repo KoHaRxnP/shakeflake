@@ -19,7 +19,7 @@ const ipaBaseSymbols = [
 ] as const;
 
 export const INITIAL_INVENTORY: readonly InventoryEntry[] = ipaBaseSymbols.map(
-  ([id, sequence, label]) => ({
+  ([id, sequence, label]): InventoryEntry => ({
     id,
     sequence,
     system: "ipa",

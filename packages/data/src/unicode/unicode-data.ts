@@ -5,8 +5,8 @@ function parseCodePoint(value: string, field: string): number {
     throw new SyntaxError(`Invalid Unicode code point in ${field}: ${value}`);
   }
   const codePoint = Number.parseInt(value, 16);
-  if (codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
-    throw new RangeError(`Not a Unicode scalar value: ${value}`);
+  if (codePoint > 0x10ffff) {
+    throw new RangeError(`Outside the Unicode code point range: ${value}`);
   }
   return codePoint;
 }
@@ -77,7 +77,8 @@ export function parseUnicodeDataFile(input: string): {
       continue;
     }
     if (lastMatch) {
-      if (!pendingFirst || firstMatch?.[1] !== lastMatch[1]) {
+      const pendingRangeName = pendingFirst ? /^<(.+), First>$/.exec(pendingFirst.name)?.[1] : null;
+      if (!pendingFirst || pendingRangeName !== lastMatch[1]) {
         throw new SyntaxError("UnicodeData Last range record has no matching First record.");
       }
       if (record.codePoint < pendingFirst.codePoint) {

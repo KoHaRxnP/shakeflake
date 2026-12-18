@@ -1,0 +1,20 @@
+{
+  "name": "shakeflake",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A structured phonetic transcription processing toolkit for IPA and extIPA.",
+  "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.1",
+    "@types/node": "^22.14.0"
+  }
+}

@@ -24,6 +24,8 @@ export interface InventorySequenceResolution {
 
 export interface InventoryDatabase {
   readonly entryCount: number;
+  /** Largest registered sequence length measured in Unicode scalar values. */
+  readonly maxSequenceCodePoints: number;
   getById(id: string): InventoryEntry | null;
   findBySequence(sequence: string): readonly InventoryEntry[];
   /** Exact literal-sequence lookup; multiple system memberships remain explicitly ambiguous. */
@@ -45,6 +47,7 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
   const bySequence = new Map<string, InventoryEntry[]>();
   const byCodePoint = new Map<number, InventoryEntry[]>();
   const bySystem = new Map<InventorySystem, InventoryEntry[]>();
+  let maxSequenceCodePoints = 0;
 
   for (const entry of input.entries) {
     if (!/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/i.test(entry.id)) {
@@ -54,6 +57,7 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     if (!allowedSystems.has(entry.system)) throw new Error(`Unsupported inventory system: ${entry.system}`);
     if (entry.sequence.length === 0) throw new TypeError(`Inventory entry ${entry.id} has an empty sequence.`);
     const actualCodePoints = codePointsOf(entry.sequence);
+    maxSequenceCodePoints = Math.max(maxSequenceCodePoints, actualCodePoints.length);
     if (actualCodePoints.length !== entry.codePoints.length ||
         actualCodePoints.some((value, index) => value !== entry.codePoints[index])) {
       throw new Error(`Code point sequence does not match literal sequence for ${entry.id}.`);
@@ -87,6 +91,7 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
 
   return Object.freeze({
     entryCount: byId.size,
+    maxSequenceCodePoints,
     getById(id: string) {
       return byId.get(id) ?? null;
     },

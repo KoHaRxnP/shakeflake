@@ -393,6 +393,35 @@ describe("inventory sequence analysis", () => {
     expect(signed.signature.keyId).toBe("test-key-1");
   });
 
+  it("reports source integrity, content support, and evidence completeness separately", async () => {
+    const { createSourceSnapshotEvidence, createContentReview } = await import("../packages/data/src/provenance.js");
+    const bytes = new TextEncoder().encode("source bytes");
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    const entry = INITIAL_INVENTORY.find(item => item.sequence === "p")!;
+    const snapshot = await createSourceSnapshotEvidence({ source: SOURCES[0]!, bytes, expectedSha256: sha256 });
+    const review = createContentReview({
+      sourceId: "ipa-chart", recordId: entry.id, locator: "Consonants / Pulmonic",
+      status: "supported", method: "manual source comparison", reviewer: "fixture",
+      reviewedAt: "2026-12-19T00:00:00.000Z"
+    });
+    const inventory = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES, sourceSnapshots: [snapshot], contentReviews: [review] });
+    const context = createAnalysisContext({ inventory, sources: SOURCES });
+    const runtime = { analyzerVersion: "0.1.0", coreVersion: "0.1.0", dataVersion: "0.1.0" };
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), { parserVersion: "0.1.0", runtime });
+    const { createArtifactVerificationReport } = await import("../packages/analyzer/src/verification-report.js");
+    const result = await createArtifactVerificationReport(artifact, context, {
+      parserVersion: "0.1.0", runtime, verifierVersion: "0.1.0",
+      signature: { cryptographicStatus: "valid", keyId: "trusted-key", keyTrust: "trusted" }
+    });
+    expect(result.sourceEvidence.sourceIntegrity.matched).toBe(1);
+    expect(result.sourceEvidence.contentSupport.supported).toBe(1);
+    expect(result.sourceEvidence.completeness).toBe("complete");
+    expect(result.sourceEvidence.status).toBe("supported");
+    expect(result.overallStatus).toBe("verified");
+    expect(result.sourceEvidence.artifactIntegrity).toBe("not-checked");
+  });
+
   it("creates an independent verification report with explicit key trust", async () => {
     const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
     const context = createAnalysisContext({ inventory: database, sources: SOURCES });

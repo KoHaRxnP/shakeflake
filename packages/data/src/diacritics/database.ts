@@ -13,7 +13,6 @@ export interface DiacriticDatabaseInput {
   readonly dataset?: DatasetIdentity;
   readonly inventory: InventoryDatabase;
   readonly sources: readonly DataSource[];
-  fingerprint(): Promise<string>;
 }
 
 export interface DiacriticDatabase {
@@ -23,6 +22,7 @@ export interface DiacriticDatabase {
   readonly inventory: InventoryDatabase;
   /** Immutable snapshot of the source registry used during construction. */
   readonly sources: readonly DataSource[];
+  fingerprint(): Promise<string>;
   getById(id: string): DiacriticInterpretation | null;
   findByInventoryEntry(entryId: string): readonly DiacriticInterpretation[];
 }

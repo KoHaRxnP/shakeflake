@@ -251,7 +251,31 @@ export interface AnalysisContextInput {
   readonly systems?: readonly InventorySystem[];
 }
 
+export interface AnalysisDatasetManifest {
+  readonly identity: import("@shakeflake/data").DatasetIdentity | null;
+  readonly recordCount: number;
+}
+
+export interface AnalysisContextManifest {
+  readonly schemaVersion: 1;
+  readonly identityCoverage: "complete" | "partial";
+  readonly inventory: AnalysisDatasetManifest;
+  readonly phonetics: AnalysisDatasetManifest | null;
+  readonly diacritics: AnalysisDatasetManifest | null;
+  readonly unicode: {
+    readonly unicodeVersion: string;
+    readonly sourceUrl: string;
+    readonly sha256: string | null;
+    readonly dataset: import("@shakeflake/data").DatasetIdentity | null;
+    readonly recordCount: number;
+    readonly rangeCount: number;
+  } | null;
+  readonly systems: readonly InventorySystem[] | null;
+  readonly sourceIds: readonly string[] | null;
+}
+
 export interface AnalysisContext {
+  readonly manifest: AnalysisContextManifest;
   readonly inventory: InventoryDatabase;
   readonly phoneticDatabase: import("@shakeflake/data").PhoneticAnnotationDatabase | null;
   readonly diacriticDatabase: import("@shakeflake/data").DiacriticDatabase | null;
@@ -302,8 +326,35 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
     : Object.freeze([...new Set(input.systems)]);
   const resolveSystems = (systems?: readonly InventorySystem[]) =>
     systems === undefined ? defaultSystems ?? undefined : systems;
+  const unicodeDatabase = input.inventory.unicodeDatabase;
+  const manifest: AnalysisContextManifest = Object.freeze({
+    schemaVersion: 1,
+    identityCoverage: input.inventory.dataset &&
+      (!input.phoneticDatabase || input.phoneticDatabase.dataset) &&
+      (!input.diacriticDatabase || input.diacriticDatabase.dataset) &&
+      (!unicodeDatabase || unicodeDatabase.dataset)
+      ? "complete" as const : "partial" as const,
+    inventory: Object.freeze({ identity: input.inventory.dataset, recordCount: input.inventory.entryCount }),
+    phonetics: input.phoneticDatabase
+      ? Object.freeze({ identity: input.phoneticDatabase.dataset, recordCount: input.phoneticDatabase.annotationCount })
+      : null,
+    diacritics: input.diacriticDatabase
+      ? Object.freeze({ identity: input.diacriticDatabase.dataset, recordCount: input.diacriticDatabase.interpretationCount })
+      : null,
+    unicode: unicodeDatabase ? Object.freeze({
+      unicodeVersion: unicodeDatabase.unicodeVersion,
+      sourceUrl: unicodeDatabase.sourceUrl,
+      sha256: unicodeDatabase.sha256,
+      dataset: unicodeDatabase.dataset,
+      recordCount: unicodeDatabase.recordCount,
+      rangeCount: unicodeDatabase.rangeCount
+    }) : null,
+    systems: defaultSystems,
+    sourceIds: sources ? Object.freeze(sources.map(source => source.id).sort()) : null
+  });
 
   return Object.freeze({
+    manifest,
     inventory: input.inventory,
     phoneticDatabase: input.phoneticDatabase ?? null,
     diacriticDatabase: input.diacriticDatabase ?? null,

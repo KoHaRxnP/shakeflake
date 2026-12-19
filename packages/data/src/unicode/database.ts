@@ -1,7 +1,10 @@
 import type { UnicodeCharacterRecord, UnicodeDataRange } from "./types.js";
+import type { DatasetIdentity } from "../provenance.js";
+import { validateDatasetIdentity } from "../provenance.js";
 
 export interface UnicodeDatabaseInput {
   readonly records: readonly UnicodeCharacterRecord[];
+  readonly dataset?: DatasetIdentity;
   readonly ranges?: readonly UnicodeDataRange[];
   readonly unicodeVersion: string;
   readonly sourceUrl: string;
@@ -14,6 +17,7 @@ export type UnicodeCodePointResolution =
   | { readonly status: "missing"; readonly codePoint: number };
 
 export interface UnicodeDatabase {
+  readonly dataset: DatasetIdentity | null;
   readonly unicodeVersion: string;
   readonly sourceUrl: string;
   readonly sha256: string | null;
@@ -45,6 +49,7 @@ function normalizeName(name: string): string {
  * compressed; callers can query range membership without eagerly expanding them.
  */
 export function createUnicodeDatabase(input: UnicodeDatabaseInput): UnicodeDatabase {
+  const dataset = validateDatasetIdentity(input.dataset);
   if (!/^\d+\.\d+\.\d+$/.test(input.unicodeVersion)) {
     throw new TypeError("unicodeVersion must be an explicit semantic version such as 16.0.0.");
   }
@@ -94,6 +99,7 @@ export function createUnicodeDatabase(input: UnicodeDatabaseInput): UnicodeDatab
   const frozenCombining = new Map([...combiningClasses].map(([key, value]) => [key, Object.freeze([...value])] as const));
 
   return Object.freeze({
+    dataset,
     unicodeVersion: input.unicodeVersion,
     sourceUrl: input.sourceUrl,
     sha256: input.sha256?.toLowerCase() ?? null,

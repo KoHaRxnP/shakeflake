@@ -3,6 +3,7 @@ import type { InventoryEntry, InventorySystem } from "./types.js";
 import type { DataSource, DatasetIdentity } from "../provenance.js";
 import { validateDatasetIdentity } from "../provenance.js";
 import { codePointsOf } from "./types.js";
+import { fingerprintDatasetContent } from "../fingerprint.js";
 
 export interface InventoryDatabaseInput {
   readonly entries: readonly InventoryEntry[];
@@ -34,6 +35,7 @@ export interface InventoryDatabase {
   readonly entryCount: number;
   /** Largest registered sequence length measured in Unicode scalar values. */
   readonly maxSequenceCodePoints: number;
+  fingerprint(): Promise<string>;
   getById(id: string): InventoryEntry | null;
   findBySequence(sequence: string): readonly InventoryEntry[];
   /** Exact literal-sequence lookup; multiple system memberships remain explicitly ambiguous. */
@@ -78,17 +80,22 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
       throw new Error(`Inventory entry ${entry.id} references an unknown provenance source.`);
     }
 
-    byId.set(entry.id, entry);
+    const snapshot: InventoryEntry = Object.freeze({
+      ...entry,
+      codePoints: Object.freeze([...entry.codePoints]),
+      provenance: Object.freeze({ ...entry.provenance, sourceIds: Object.freeze([...entry.provenance.sourceIds]) })
+    });
+    byId.set(entry.id, snapshot);
     const sequenceEntries = bySequence.get(entry.sequence) ?? [];
-    sequenceEntries.push(entry);
+    sequenceEntries.push(snapshot);
     bySequence.set(entry.sequence, sequenceEntries);
     for (const codePoint of actualCodePoints) {
       const matches = byCodePoint.get(codePoint) ?? [];
-      matches.push(entry);
+      matches.push(snapshot);
       byCodePoint.set(codePoint, matches);
     }
     const systemEntries = bySystem.get(entry.system) ?? [];
-    systemEntries.push(entry);
+    systemEntries.push(snapshot);
     bySystem.set(entry.system, systemEntries);
   }
 
@@ -103,6 +110,10 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     unicodeDatabase: input.unicodeDatabase ?? null,
     entryCount: byId.size,
     maxSequenceCodePoints,
+    fingerprint() {
+      const content = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+      return fingerprintDatasetContent(content);
+    },
     getById(id: string) {
       return byId.get(id) ?? null;
     },

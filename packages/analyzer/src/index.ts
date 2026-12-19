@@ -940,5 +940,6 @@ export {
   serializeVerificationKeyRegistry,
   deserializeVerificationKeyRegistry,
   rotateVerificationKey,
+  revokeVerificationKey,
   verifyVerificationKeyRegistryHistory
 } from "./key-registry.js";

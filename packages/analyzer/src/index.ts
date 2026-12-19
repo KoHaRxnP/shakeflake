@@ -932,3 +932,9 @@ export type {
   RegistrySignatureVerification,
   RegistryKeyTrust
 } from "./key-registry.js";
+
+export {
+  serializeVerificationKeyRegistry,
+  deserializeVerificationKeyRegistry,
+  rotateVerificationKey
+} from "./key-registry.js";

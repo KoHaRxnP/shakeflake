@@ -61,7 +61,7 @@ export function createPhoneticAnnotationDatabase(
   return Object.freeze({
     annotationCount: byId.size,
     inventory: input.inventory,
-    sources: Object.freeze([...input.sources]),
+    sources: Object.freeze(input.sources.map(source => Object.freeze({ ...source }))),
     getById(id: string) {
       return byId.get(id) ?? null;
     },

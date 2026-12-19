@@ -36,3 +36,8 @@ Serialization / explicit normalization
 - Analysis may expose only supported facts and must report their provenance.
 - Validation distinguishes errors from warnings and allows unknown/extended notation.
 - Serialization preserves the original source unless the caller explicitly requests a transformation.
+
+
+## Reusable analysis context
+
+`createAnalysisContext` accepts an already constructed inventory database and optional phonetic annotation database, diacritic interpretation database, source registry, and default inventory-system filter. It exposes `resolveMatches`, `resolveDetailed`, and `resolveEnriched` methods so callers can reuse the same validated database instances across expressions. Explicit per-call system filters override the context default. The context freezes its own configuration and rejects duplicate source IDs, but it does not rebuild or independently revalidate the supplied databases.

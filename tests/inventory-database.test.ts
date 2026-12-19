@@ -34,6 +34,27 @@ describe("inventory database", () => {
       .toThrow(/unknown provenance source/);
   });
 
+  it("resolves only exact literal sequences and reports ambiguous memberships", () => {
+    const duplicateMembership: InventoryEntry = {
+      ...INITIAL_INVENTORY[0]!, id: "shared.p", system: "shared"
+    };
+    const exact = createInventoryDatabase({
+      entries: [INITIAL_INVENTORY[0]!, duplicateMembership], sources: SOURCES
+    });
+    expect(exact.resolveSequence("p")).toMatchObject({
+      sequence: "p", codePoints: [0x70], status: "ambiguous",
+      candidates: [{ id: "ipa.p" }, { id: "shared.p" }]
+    });
+    expect(exact.resolveSequence("p", ["ipa"])).toMatchObject({
+      status: "resolved", candidates: [{ id: "ipa.p" }]
+    });
+    expect(exact.resolveSequence("P").status).toBe("unmatched");
+    expect(exact.resolveSequence("t͡s").status).toBe("unmatched");
+    expect(() => exact.resolveSequence("")).toThrow(/non-empty string/);
+    expect(() => exact.resolveSequence("p", ["invalid" as InventoryEntry["system"]]))
+      .toThrow(/unsupported system/);
+  });
+
   it("can be queried without a Unicode database and returns null for unavailable joins", () => {
     expect(db.resolveUnicode("ipa.p")).toBeNull();
     expect(db.getById("missing")).toBeNull();

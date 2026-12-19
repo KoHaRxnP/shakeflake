@@ -1,5 +1,6 @@
-import type { PhoneticExpression } from "@shakeflake/core";
+import type { PhoneticExpression, SourceSpan } from "@shakeflake/core";
 import { INITIAL_INVENTORY } from "@shakeflake/data";
+import type { InventoryDatabase, InventoryEntry, InventorySystem } from "@shakeflake/data";
 
 export interface LexicalAtomAnalysis {
   readonly raw: string;
@@ -14,9 +15,18 @@ export interface LexicalAtomAnalysis {
 /** @deprecated Use LexicalAtomAnalysis; retained for source compatibility. */
 export type SegmentAnalysis = LexicalAtomAnalysis;
 
+export interface InventorySequenceMatch {
+  readonly sequence: string;
+  readonly startTokenIndex: number;
+  readonly endTokenIndex: number;
+  readonly span: SourceSpan;
+  readonly status: "resolved" | "ambiguous";
+  readonly candidates: readonly InventoryEntry[];
+}
+
 /**
- * Look up records without inferring phonetic facts. Consumers must inspect
- * provenanceStatus before relying on labels or classifications.
+ * Look up seed records without inferring phonetic facts. This legacy helper
+ * intentionally performs one-token lookups only.
  */
 export function analyze(expression: PhoneticExpression): LexicalAtomAnalysis[] {
   return expression.tokens.map((token) => {
@@ -36,4 +46,44 @@ export function analyze(expression: PhoneticExpression): LexicalAtomAnalysis[] {
       system: entry.system
     };
   });
+}
+
+/**
+ * Finds exact inventory sequences over contiguous parser-token boundaries.
+ * It preserves the original token stream and returns every matching span:
+ * no longest-match selection, normalization, or phonetic inference occurs.
+ */
+export function resolveInventoryMatches(
+  expression: PhoneticExpression,
+  database: InventoryDatabase,
+  systems?: readonly InventorySystem[]
+): InventorySequenceMatch[] {
+  const tokens = expression.tokens;
+  const matches: InventorySequenceMatch[] = [];
+  if (database.maxSequenceCodePoints === 0) return matches;
+
+  for (let start = 0; start < tokens.length; start += 1) {
+    let sequence = "";
+    for (let end = start; end < tokens.length; end += 1) {
+      const token = tokens[end]!;
+      if (end > start && tokens[end - 1]!.span.end !== token.span.start) break;
+      sequence += token.raw;
+      if (Array.from(sequence).length > database.maxSequenceCodePoints) break;
+
+      const resolution = database.resolveSequence(sequence, systems);
+      if (resolution.status === "unmatched") continue;
+      matches.push(Object.freeze({
+        sequence,
+        startTokenIndex: start,
+        endTokenIndex: end,
+        span: Object.freeze({
+          start: tokens[start]!.span.start,
+          end: token.span.end
+        }),
+        status: resolution.status,
+        candidates: resolution.candidates
+      }));
+    }
+  }
+  return matches;
 }

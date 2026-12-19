@@ -133,6 +133,29 @@ describe("inventory sequence analysis", () => {
     })).toThrow("Duplicate analysis source ID");
   });
 
+  it("exposes a frozen dataset identity manifest without claiming a content hash", () => {
+    const database = createInventoryDatabase({
+      entries: [tiedAffricate],
+      sources: SOURCES,
+      dataset: { id: "shakeflake.test-inventory", version: "1.2.0", schemaVersion: "1" }
+    });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    expect(context.manifest).toMatchObject({
+      schemaVersion: 1,
+      identityCoverage: "complete",
+      inventory: {
+        identity: { id: "shakeflake.test-inventory", version: "1.2.0", schemaVersion: "1" },
+        recordCount: 1
+      },
+      phonetics: null,
+      diacritics: null,
+      unicode: null,
+      sourceIds: ["ipa-chart", "unicode-ucd"]
+    });
+    expect(Object.isFrozen(context.manifest)).toBe(true);
+    expect(Object.isFrozen(context.manifest.inventory.identity)).toBe(true);
+  });
+
   it("returns no matches for an empty inventory", () => {
     const database = createInventoryDatabase({ entries: [], sources: SOURCES });
     expect(database.maxSequenceCodePoints).toBe(0);

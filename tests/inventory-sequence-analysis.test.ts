@@ -4,7 +4,7 @@ import { createInventoryDatabase } from "../packages/data/src/inventory/database
 import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
 import { SOURCES } from "../packages/data/src/provenance.js";
 import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
-import { resolveInventoryMatches } from "../packages/analyzer/src/index.js";
+import { createAnalysisContext, resolveInventoryMatches } from "../packages/analyzer/src/index.js";
 
 describe("inventory sequence analysis", () => {
   const tiedAffricate: InventoryEntry = {
@@ -75,6 +75,31 @@ describe("inventory sequence analysis", () => {
     expect(resolveInventoryMatches(parse("t͡s"), database)).toEqual(
       resolveInventoryMatches(parse("t͡s"), database)
     );
+  });
+
+  it("reuses a validated analysis context and applies explicit system overrides", () => {
+    const shared: InventoryEntry = { ...tiedAffricate, id: "test.shared", system: "shared" };
+    const database = createInventoryDatabase({ entries: [tiedAffricate, shared], sources: SOURCES });
+    const context = createAnalysisContext({
+      inventory: database,
+      sources: SOURCES,
+      systems: ["ipa"]
+    });
+    const expression = parse("t͡s");
+    expect(context.resolveMatches(expression)).toHaveLength(1);
+    expect(context.resolveMatches(expression)[0]?.status).toBe("resolved");
+    expect(context.resolveMatches(expression, ["shared"])[0]?.candidates[0]?.id).toBe("test.shared");
+    expect(context.resolveEnriched(expression)[0]?.candidates[0]?.provenanceResolution).toBe("complete");
+    expect(context.inventory).toBe(database);
+    expect(Object.isFrozen(context)).toBe(true);
+  });
+
+  it("rejects duplicate source IDs in an analysis context", () => {
+    const database = createInventoryDatabase({ entries: [], sources: SOURCES });
+    expect(() => createAnalysisContext({
+      inventory: database,
+      sources: [SOURCES[0]!, SOURCES[0]!]
+    })).toThrow("Duplicate analysis source ID");
   });
 
   it("returns no matches for an empty inventory", () => {

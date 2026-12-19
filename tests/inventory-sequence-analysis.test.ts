@@ -556,7 +556,7 @@ describe("inventory sequence analysis", () => {
   it("persists public-key registries and rotates keys without retaining private material", async () => {
     const {
       createVerificationKeyRegistry, serializeVerificationKeyRegistry,
-      deserializeVerificationKeyRegistry, rotateVerificationKey
+      deserializeVerificationKeyRegistry, rotateVerificationKey, verifyVerificationKeyRegistryHistory
     } = await import("../packages/analyzer/src/key-registry.js");
     const first = await crypto.subtle.generateKey(
       { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
@@ -585,12 +585,14 @@ describe("inventory sequence analysis", () => {
     expect(rotated.get("old-key")?.revocationReason).toBe("Scheduled rotation");
     expect(rotated.get("new-key")?.trust).toBe("trusted");
     expect(rotated.history()).toHaveLength(1);
+    expect(verifyVerificationKeyRegistryHistory(rotated)).toMatchObject({ status: "valid", eventCount: 1, issues: [] });
     expect(rotated.history()[0]).toMatchObject({
       type: "key-rotated", keyId: "old-key", replacementKeyId: "new-key",
       occurredAt: "2026-12-19T12:00:00.000Z"
     });
     const restoredRotation = await deserializeVerificationKeyRegistry(await serializeVerificationKeyRegistry(rotated));
     expect(restoredRotation.history()).toEqual(rotated.history());
+    expect(verifyVerificationKeyRegistryHistory(restoredRotation).status).toBe("valid");
     expect(registry.get("old-key")?.trust).toBe("trusted");
     expect(() => rotateVerificationKey(registry, "missing", {
       keyId: "next", publicKey: second.publicKey, purposes: ["verification-report-signing"], trust: "trusted"
@@ -616,6 +618,26 @@ describe("inventory sequence analysis", () => {
     };
     expect(await verifySignedArtifactVerificationReportWithRegistry(signed, registry))
       .toMatchObject({ status: "wrong-purpose", keyId: "analysis-only" });
+  });
+
+
+
+  it("detects lifecycle history that conflicts with the current key snapshot", async () => {
+    const { createVerificationKeyRegistry, verifyVerificationKeyRegistryHistory } =
+      await import("../packages/analyzer/src/key-registry.js");
+    const keys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const registry = createVerificationKeyRegistry([{
+      keyId: "still-active", publicKey: keys.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }], [{
+      type: "key-revoked", keyId: "still-active", replacementKeyId: null,
+      occurredAt: "2026-12-19T12:00:00.000Z", reason: "Test inconsistency"
+    }]);
+    expect(verifyVerificationKeyRegistryHistory(registry)).toMatchObject({
+      status: "invalid", eventCount: 1
+    });
   });
 
 

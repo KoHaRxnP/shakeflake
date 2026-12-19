@@ -5,7 +5,7 @@ import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
 import { createPhoneticAnnotationDatabase } from "../packages/data/src/phonetics/database.js";
 import { SOURCES } from "../packages/data/src/provenance.js";
 import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
-import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, deserializeAnalysisArtifact, resolveInventoryMatches, serializeAnalysisArtifact, verifyAnalysisArtifact } from "../packages/analyzer/src/index.js";
+import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, deserializeAnalysisArtifact, deserializeArtifactVerificationReport, resolveInventoryMatches, serializeAnalysisArtifact, serializeArtifactVerificationReport, verifyAnalysisArtifact } from "../packages/analyzer/src/index.js";
 
 describe("inventory sequence analysis", () => {
   const tiedAffricate: InventoryEntry = {

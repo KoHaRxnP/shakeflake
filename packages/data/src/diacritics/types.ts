@@ -1,27 +1,40 @@
 import type { Provenance } from "../provenance.js";
 
-/** The scope is an explicit phonetic claim, not a Unicode property. */
 export type DiacriticTargetScope =
   | "segment"
   | "segment-feature"
   | "sequence"
   | "unspecified";
 
-/** Broad operation labels; detailed interpretation remains source-backed text. */
-export type DiacriticOperation =
-  | "adds"
-  | "changes"
-  | "marks"
-  | "removes"
-  | "other";
+export type DiacriticOperation = "adds" | "changes" | "marks" | "removes" | "other";
 
 export interface DiacriticInterpretation {
   readonly id: string;
-  /** Inventory entry whose literal sequence represents the diacritic. */
   readonly inventoryEntryId: string;
   readonly targetScope: DiacriticTargetScope;
   readonly operation: DiacriticOperation;
-  /** Human-readable interpretation transcribed or summarized from the source. */
   readonly meaning: string;
+  readonly provenance: Provenance;
+}
+
+/**
+ * An attachment records an explicitly selected interpretation at a segment
+ * position. It is an annotation/plan, not an instruction to mutate features.
+ */
+export interface DiacriticAttachment {
+  readonly id: string;
+  readonly segmentIndex: number;
+  readonly inventoryEntryId: string;
+  readonly interpretationId: string;
+  /** Source order is retained; no universal phonetic ordering is implied. */
+  readonly order: number;
+}
+
+/** Explicitly curated relationship between two interpretation definitions. */
+export interface DiacriticCompositionConstraint {
+  readonly id: string;
+  readonly leftInterpretationId: string;
+  readonly rightInterpretationId: string;
+  readonly relation: "may-co-occur" | "incompatible" | "left-before-right";
   readonly provenance: Provenance;
 }

@@ -1,7 +1,7 @@
 import type { PhoneticExpression } from "@shakeflake/core";
 import { INITIAL_INVENTORY } from "@shakeflake/data";
 
-export interface SegmentAnalysis {
+export interface LexicalAtomAnalysis {
   readonly raw: string;
   readonly inventoryId: string | null;
   /** True means a matching project record exists, not that its interpretation is authoritative. */
@@ -11,11 +11,14 @@ export interface SegmentAnalysis {
   readonly system?: string;
 }
 
+/** @deprecated Use LexicalAtomAnalysis; retained for source compatibility. */
+export type SegmentAnalysis = LexicalAtomAnalysis;
+
 /**
  * Look up records without inferring phonetic facts. Consumers must inspect
  * provenanceStatus before relying on labels or classifications.
  */
-export function analyze(expression: PhoneticExpression): SegmentAnalysis[] {
+export function analyze(expression: PhoneticExpression): LexicalAtomAnalysis[] {
   return expression.tokens.map((token) => {
     if (token.kind !== "lexical-atom") {
       return { raw: token.raw, inventoryId: null, inventoryMatch: false };

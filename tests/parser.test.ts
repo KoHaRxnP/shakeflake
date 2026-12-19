@@ -130,7 +130,7 @@ describe("parser", () => {
     expect(dangling.diagnostics).toContainEqual({
       code: "DANGLING_TIE_BAR",
       severity: "warning",
-      message: "Tie bar is not positioned between two segment tokens in the current structural model.",
+      message: "Tie bar is not positioned between two lexical atoms in the current structural model.",
       span: { start: 2, end: 3 }
     });
     const unmatched = parse("[abc");

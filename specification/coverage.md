@@ -11,6 +11,7 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | Loss-preserving source retention | Initial implementation | Serializer returns the original source. |
 | Structural tokenization | Initial implementation | Explicit tie-bar, length-mark, tone-symbol, and stress-mark tokens; lexical only, not semantic. |
 | Structural relations and groups | Initial implementation | Adjacent tie-bar relations and contiguous tone-symbol runs; no phonological interpretation. |
+| Syntax tree | Initial implementation | Groups tie-bar chains and tone-symbol runs while retaining token-index spans and raw source. |
 | IPA inventory | Seed only; indexed | Not complete; current entries are explicitly unverified. |
 | IPA diacritics | Semantic schema initial implementation | Source-backed interpretation records; no authoritative data populated. |
 | extIPA inventory | Not implemented | Requires authoritative extIPA source review. |

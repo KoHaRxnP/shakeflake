@@ -273,7 +273,7 @@ export interface AnalysisContextManifest {
   readonly systems: readonly InventorySystem[] | null;
   readonly sourceIds: readonly string[] | null;
   readonly contentFingerprints: {
-    readonly inventory: string;
+    readonly inventory: string | null;
     readonly phonetics: string | null;
     readonly diacritics: string | null;
     readonly unicode: string | null;
@@ -361,7 +361,7 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
   };
   const manifest: AnalysisContextManifest = Object.freeze({
     ...baseManifest,
-    contentFingerprints: Object.freeze({ inventory: "", phonetics: null, diacritics: null, unicode: null })
+    contentFingerprints: Object.freeze({ inventory: null, phonetics: null, diacritics: null, unicode: null })
   });
   const createReproducibilityManifest = async (): Promise<AnalysisContextManifest> => {
     const [inventoryFingerprint, phoneticFingerprint, diacriticFingerprint, unicodeFingerprint] = await Promise.all([

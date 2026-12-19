@@ -111,7 +111,7 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     entryCount: byId.size,
     maxSequenceCodePoints,
     fingerprint() {
-      const content = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+      const content = [...byId.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
       return fingerprintDatasetContent(content);
     },
     getById(id: string) {

@@ -1,6 +1,6 @@
 import type { PhoneticExpression, SourceSpan } from "@shakeflake/core";
 import { INITIAL_INVENTORY } from "@shakeflake/data";
-import type { InventoryDatabase, InventoryEntry, InventorySystem } from "@shakeflake/data";
+import type { DataSource, InventoryDatabase, InventoryEntry, InventorySystem, Provenance } from "@shakeflake/data";
 
 export interface LexicalAtomAnalysis {
   readonly raw: string;
@@ -132,7 +132,17 @@ export function resolveInventoryMatchesDetailed(
 }
 
 
+export interface ProvenanceEvidence {
+  readonly category: "inventory" | "phonetic-annotation" | "diacritic-interpretation";
+  readonly recordId: string;
+  readonly provenance: Provenance;
+  readonly sources: readonly DataSource[];
+  readonly unresolvedSourceIds: readonly string[];
+}
+
 export interface EnrichedInventoryCandidateAnalysis extends InventoryCandidateAnalysis {
+  readonly provenanceEvidence: readonly ProvenanceEvidence[];
+  readonly provenanceResolution: "unavailable" | "complete" | "incomplete";
   /** null means the inventory database has no Unicode database attached. */
   readonly unicode: import("@shakeflake/data").InventoryUnicodeMatch | null;
   readonly unicodeState: "unavailable" | "not-recorded" | "range-only" | "partially-recorded" | "recorded";
@@ -156,6 +166,7 @@ export function resolveInventoryMatchesEnriched(
   options: {
     readonly phoneticDatabase?: import("@shakeflake/data").PhoneticAnnotationDatabase;
     readonly diacriticDatabase?: import("@shakeflake/data").DiacriticDatabase;
+    readonly sources?: readonly DataSource[];
     readonly systems?: readonly InventorySystem[];
   } = {}
 ): EnrichedInventorySequenceMatch[] {
@@ -185,8 +196,37 @@ export function resolveInventoryMatchesEnriched(
       const interpretations = isDiacritic && options.diacriticDatabase
         ? options.diacriticDatabase.findByInventoryEntry(candidate.entry.id)
         : [];
+      const evidenceInputs: { category: ProvenanceEvidence["category"]; recordId: string; provenance: Provenance }[] = [
+        { category: "inventory", recordId: candidate.entry.id, provenance: candidate.inventoryProvenance },
+        ...candidate.phoneticAnnotations.map(annotation => ({
+          category: "phonetic-annotation" as const, recordId: annotation.id, provenance: annotation.provenance
+        })),
+        ...interpretations.map(interpretation => ({
+          category: "diacritic-interpretation" as const, recordId: interpretation.id, provenance: interpretation.provenance
+        }))
+      ];
+      const provenanceEvidence: ProvenanceEvidence[] = options.sources
+        ? evidenceInputs.map(item => {
+            const sources = item.provenance.sourceIds
+              .map(id => options.sources!.find(source => source.id === id))
+              .filter((source): source is DataSource => source !== undefined);
+            const resolvedIds = new Set(sources.map(source => source.id));
+            return Object.freeze({
+              ...item,
+              sources: Object.freeze(sources),
+              unresolvedSourceIds: Object.freeze(item.provenance.sourceIds.filter(id => !resolvedIds.has(id)))
+            });
+          })
+        : [];
+      const provenanceResolution = !options.sources
+        ? "unavailable" as const
+        : provenanceEvidence.every(item => item.unresolvedSourceIds.length === 0)
+          ? "complete" as const
+          : "incomplete" as const;
       return Object.freeze({
         ...candidate,
+        provenanceEvidence: Object.freeze(provenanceEvidence),
+        provenanceResolution,
         unicode,
         unicodeState,
         diacriticInterpretations: interpretations,

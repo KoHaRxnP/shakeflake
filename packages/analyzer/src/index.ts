@@ -284,13 +284,8 @@ export async function createAnalysisRecord(
   metadata: AnalysisRecordMetadata
 ): Promise<ReproducibleAnalysisRecord> {
   if (!metadata.parserVersion.trim()) throw new TypeError("Parser version must be non-empty.");
-  if (metadata.runtime) {
-    for (const [key, value] of Object.entries(metadata.runtime)) {
-      if (!isNonEmptyString(value)) throw new TypeError(`Runtime package version "${key}" must be non-empty.`);
-    }
-    for (const key of ["analyzerVersion", "coreVersion", "dataVersion"]) {
-      if (!(key in metadata.runtime)) throw new TypeError(`Runtime identity is missing "${key}".`);
-    }
+  if (metadata.runtime && !isRuntimeIdentity(metadata.runtime)) {
+    throw new TypeError("Runtime identity must declare non-empty analyzer, core, and data package versions.");
   }
   const options = Object.freeze({ ...(metadata.parseOptions ?? {}) });
   for (const [key, value] of Object.entries(options)) {
@@ -379,7 +374,7 @@ export async function verifyAnalysisArtifact(
       differences: ["parser.version"]
     };
   }
-  if (!artifact.record.runtime || !options.runtime) {
+  if (!artifact.record.runtime || !options.runtime || !isRuntimeIdentity(options.runtime)) {
     return {
       status: "incompatible",
       differences: ["runtime.identity"]

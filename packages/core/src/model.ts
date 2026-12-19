@@ -5,7 +5,7 @@ export interface SourceSpan {
 }
 
 export interface ParseDiagnostic {
-  readonly code: "DANGLING_TIE_BAR" | "UNMATCHED_OPEN_DELIMITER" | "UNMATCHED_CLOSE_DELIMITER";
+  readonly code: "DANGLING_TIE_BAR" | "ORPHAN_COMBINING_MARK" | "UNMATCHED_OPEN_DELIMITER" | "UNMATCHED_CLOSE_DELIMITER";
   readonly severity: "warning" | "error";
   readonly message: string;
   readonly span: SourceSpan;
@@ -32,6 +32,15 @@ export interface LexicalAtom {
 
 /** @deprecated Use LexicalAtom; this token does not assert phonetic segmentation. */
 export type PhoneticSegment = LexicalAtom;
+
+/** A combining mark that has no preceding lexical atom in the current stream. */
+export interface OrphanCombiningMarkToken {
+  readonly kind: "orphan-combining-mark";
+  readonly value: string;
+  readonly codePoints: readonly number[];
+  readonly raw: string;
+  readonly span: SourceSpan;
+}
 
 export interface BoundaryToken {
   readonly kind: "boundary";
@@ -110,7 +119,7 @@ export interface PhoneticSyntaxTree {
   readonly span: SourceSpan;
 }
 
-export type PhoneticToken = LexicalAtom | BoundaryToken | StructuralToken | UnknownToken;
+export type PhoneticToken = LexicalAtom | OrphanCombiningMarkToken | BoundaryToken | StructuralToken | UnknownToken;
 
 export interface PhoneticExpression {
   readonly notation: "ipa" | "extipa" | "unknown";

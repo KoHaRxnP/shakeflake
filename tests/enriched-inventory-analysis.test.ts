@@ -49,6 +49,32 @@ describe("enriched inventory analysis", () => {
     expect(notRecorded?.candidates[0]?.unicodeState).toBe("not-recorded");
   });
 
+  it("reports compressed Unicode range membership without inventing a character record", () => {
+    const first = parseUnicodeDataRecord("3400;<CJK Ideograph Extension A, First>;Lo;0;L;;;;;N;;;;;");
+    const last = parseUnicodeDataRecord("4DBF;<CJK Ideograph Extension A, Last>;Lo;0;L;;;;;N;;;;;");
+    const unicode = createUnicodeDatabase({
+      records: [], ranges: [{ first, last, startCodePoint: 0x3400, endCodePoint: 0x4dbf }],
+      unicodeVersion: "16.0.0", sourceUrl: "fixture"
+    });
+    const entry = {
+      id: "fixture.range", sequence: String.fromCodePoint(0x3401),
+      system: "ipa" as const, kind: "symbol" as const, codePoints: [0x3401],
+      provenance: { sourceIds: ["ipa-chart"], status: "unverified" as const }
+    };
+    const inventory = createInventoryDatabase({ entries: [entry], sources: SOURCES, unicodeDatabase: unicode });
+    const [match] = resolveInventoryMatchesEnriched(parse(entry.sequence), inventory);
+    expect(match?.candidates[0]).toMatchObject({
+      unicodeState: "range-only",
+      unicode: {
+        unicodeVersion: "16.0.0", sourceUrl: "fixture", unicodeRecords: [null],
+        codePointResolutions: [{
+          status: "range", codePoint: 0x3401,
+          range: { startCodePoint: 0x3400, endCodePoint: 0x4dbf }
+        }]
+      }
+    });
+  });
+
   it("attaches only explicit diacritic interpretations to diacritic entries", () => {
     const mark = {
       id: "fixture.tilde",

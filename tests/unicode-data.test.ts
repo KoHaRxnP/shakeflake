@@ -64,6 +64,15 @@ describe("Unicode database indexes", () => {
     expect(db.rangeCount).toBe(1);
   });
 
+  it("distinguishes exact records, compressed range membership, and missing code points", () => {
+    expect(db.resolveCodePoint(0x6e)).toMatchObject({ status: "record", codePoint: 0x6e });
+    expect(db.resolveCodePoint(0x3401)).toMatchObject({
+      status: "range", codePoint: 0x3401,
+      range: { startCodePoint: 0x3400, endCodePoint: 0x4dbf }
+    });
+    expect(db.resolveCodePoint(0x4dc0)).toEqual({ status: "missing", codePoint: 0x4dc0 });
+  });
+
   it("rejects duplicate code points, names, and overlapping ranges", () => {
     expect(() => createUnicodeDatabase({
       records: [n, n], unicodeVersion: "16.0.0", sourceUrl: "source"

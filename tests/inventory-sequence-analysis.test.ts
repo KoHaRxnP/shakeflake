@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "../packages/parser/src/index.js";
 import { createInventoryDatabase } from "../packages/data/src/inventory/database.js";
 import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
+import { createPhoneticAnnotationDatabase } from "../packages/data/src/phonetics/database.js";
 import { SOURCES } from "../packages/data/src/provenance.js";
 import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
 import { createAnalysisContext, resolveInventoryMatches } from "../packages/analyzer/src/index.js";
@@ -90,6 +91,33 @@ describe("inventory sequence analysis", () => {
     expect(context.resolveEnriched(expression)[0]?.candidates[0]?.provenanceResolution).toBe("complete");
     expect(context.inventory).toBe(database);
     expect(Object.isFrozen(context)).toBe(true);
+  });
+
+  it("rejects annotation databases bound to another inventory instance", () => {
+    const inventory = createInventoryDatabase({ entries: [tiedAffricate], sources: SOURCES });
+    const otherInventory = createInventoryDatabase({ entries: [tiedAffricate], sources: SOURCES });
+    const phonetics = createPhoneticAnnotationDatabase({
+      annotations: [{
+        id: "test.annotation",
+        inventoryEntryId: tiedAffricate.id,
+        description: { class: "consonant", manner: "plosive" },
+        provenance: { sourceIds: ["ipa-chart"], status: "unverified" }
+      }],
+      inventory,
+      sources: SOURCES
+    });
+    expect(() => createAnalysisContext({
+      inventory: otherInventory,
+      phoneticDatabase: phonetics,
+      sources: SOURCES
+    })).toThrow(/different inventory database instance/);
+    expect(() => createAnalysisContext({
+      inventory,
+      phoneticDatabase: phonetics,
+      sources: [{ ...SOURCES[0]!, url: "https://example.invalid/source" }, SOURCES[1]!]
+    })).toThrow(/source registry conflicts/);
+    expect(createAnalysisContext({ inventory, phoneticDatabase: phonetics, sources: SOURCES }))
+      .toBeDefined();
   });
 
   it("rejects duplicate source IDs in an analysis context", () => {

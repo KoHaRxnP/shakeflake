@@ -160,7 +160,7 @@ function base64UrlDecode(value: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 function canonicalRegistryPayload(records: readonly PersistedVerificationKeyRecord[]): string {
-  return JSON.stringify([...records].sort((a, b) => a.keyId.localeCompare(b.keyId)));
+  return JSON.stringify([...records].sort((a, b) => a.keyId < b.keyId ? -1 : a.keyId > b.keyId ? 1 : 0));
 }
 async function digestText(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));

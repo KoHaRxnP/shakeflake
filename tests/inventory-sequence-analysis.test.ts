@@ -174,4 +174,20 @@ describe("inventory sequence analysis", () => {
     expect(database.maxSequenceCodePoints).toBe(0);
     expect(resolveInventoryMatches(parse("abc"), database)).toEqual([]);
   });
+  it("creates a fingerprint-bearing reproducibility manifest on demand", async () => {
+    const database = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY],
+      sources: SOURCES,
+      dataset: { id: "shakeflake.seed-inventory", version: "0.1.0", schemaVersion: "1" }
+    });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    expect(context.manifest.contentFingerprints.inventory).toBeNull();
+    const manifest = await context.createReproducibilityManifest();
+    expect(manifest.contentFingerprints.inventory).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(manifest.contentFingerprints.phonetics).toBeNull();
+    expect(manifest.contentFingerprints.diacritics).toBeNull();
+    expect(manifest.contentFingerprints.unicode).toBeNull();
+    expect(Object.isFrozen(manifest.contentFingerprints)).toBe(true);
+  });
+
 });

@@ -9,7 +9,7 @@ describe("parser", () => {
     expect(serialize(expression)).toBe(source);
   });
 
-  it("preserves unfamiliar symbols rather than discarding them", () => {
+  it("splits adjacent base scalars while attaching following combining marks", () => {\n    const expression = parse("tsã");\n    expect(expression.tokens.map((token) => token.raw)).toEqual(["t", "s", "ã"]);\n    expect(expression.tokens[2]).toMatchObject({\n      kind: "segment", base: "a", diacritics: [{ text: "̃", codePoints: [0x0303] }]\n    });\n  });\n\n  it("preserves unfamiliar symbols rather than discarding them", () => {
     const expression = parse("[ʘ]");
     expect(expression.tokens.some((token) => token.kind === "segment" && token.raw === "ʘ")).toBe(true);
   });

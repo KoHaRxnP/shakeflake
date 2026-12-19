@@ -72,9 +72,7 @@ describe("inventory sequence analysis", () => {
     });
     expect(resolveInventoryMatches(parse("t͡ s"), database)).toEqual([]);
     expect(resolveInventoryMatches(parse("t͡s"), database)).toHaveLength(1);
-    expect(resolveInventoryMatches(parse("t͡s"), database)).toEqual(
-      resolveInventoryMatches(parse("t͡s"), database)
-    );
+    expect(resolveInventoryMatches(parse("t͜s"), database)).toEqual([]);
   });
 
   it("reuses a validated analysis context and applies explicit system overrides", () => {

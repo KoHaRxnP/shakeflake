@@ -90,6 +90,33 @@ describe("diacritic application and composition metadata", () => {
     })).toThrow(/Duplicate diacritic source order/);
   });
 
+  it("queries symmetric constraints in either order but preserves directional ordering", () => {
+    const alternate = { ...interpretation, id: "diacritic.example.alternate" };
+    const pairInterpretations = createDiacriticDatabase({
+      interpretations: [interpretation, alternate], inventory, sources: SOURCES
+    });
+    const symmetric = {
+      id: "constraint.symmetric",
+      leftInterpretationId: interpretation.id,
+      rightInterpretationId: alternate.id,
+      relation: "may-co-occur" as const,
+      provenance: { sourceIds: ["ipa-chart"], locator: "Example locator", status: "partially-verified" as const }
+    };
+    const directional = {
+      id: "constraint.directional",
+      leftInterpretationId: interpretation.id,
+      rightInterpretationId: alternate.id,
+      relation: "left-before-right" as const,
+      provenance: { sourceIds: ["ipa-chart"], locator: "Example locator", status: "partially-verified" as const }
+    };
+    const db = createDiacriticApplicationDatabase({
+      attachments: [], constraints: [symmetric, directional], segmentCount: 0,
+      inventory, interpretations: pairInterpretations, sources: SOURCES
+    });
+    expect(db.getConstraintsFor(alternate.id, interpretation.id)).toEqual([symmetric]);
+    expect(db.getConstraintsFor(interpretation.id, alternate.id)).toEqual([symmetric, directional]);
+  });
+
   it("stores explicit composition constraints without applying them", () => {
     const constraint = {
       id: "constraint.example", leftInterpretationId: interpretation.id,

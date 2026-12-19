@@ -100,8 +100,9 @@ export function evaluateVerificationKeyTrust(
     status = policy.revocationMode === "effective-time" && record.revokedAt && time < Date.parse(record.revokedAt)
       ? record.trustBeforeRevocation ?? "unknown"
       : "revoked";
-  } else if (record.validFrom && time < Date.parse(record.validFrom)) status = "not-yet-valid";
-  else if (record.validUntil && time >= Date.parse(record.validUntil)) status = "expired";
+  }
+  if (status !== "revoked" && record.validFrom && time < Date.parse(record.validFrom)) status = "not-yet-valid";
+  else if (status !== "revoked" && record.validUntil && time >= Date.parse(record.validUntil)) status = "expired";
   return Object.freeze({
     keyId: record.keyId, trust: record.trust, status, evaluatedAt,
     limitations: Object.freeze([

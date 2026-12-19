@@ -212,10 +212,17 @@ export async function deserializeVerificationKeyRegistry(serialized: string): Pr
   const persisted = envelope.records as PersistedVerificationKeyRecord[];
   const ids = new Set<string>();
   for (const item of persisted) {
-    if (!item || typeof item !== "object" || item.algorithm !== "ECDSA-P256" ||
+    const expectedKeys = ["algorithm", "keyId", "publicKeySpki", "trust", "validFrom", "validUntil", "revokedAt", "trustBeforeRevocation", "revocationReason"];
+    if (!item || typeof item !== "object" || Object.keys(item).sort().join(",") !== expectedKeys.sort().join(",") ||
+        item.algorithm !== "ECDSA-P256" ||
         typeof item.keyId !== "string" || !item.keyId.trim() || ids.has(item.keyId) ||
-        typeof item.publicKeySpki !== "string" ||
-        !["trusted", "unknown", "untrusted", "revoked"].includes(item.trust)) {
+        typeof item.publicKeySpki !== "string" || !item.publicKeySpki ||
+        !["trusted", "unknown", "untrusted", "revoked"].includes(item.trust) ||
+        ![null, "trusted", "unknown", "untrusted"].includes(item.trustBeforeRevocation) ||
+        ![null, "string"].includes(item.validFrom === null ? null : typeof item.validFrom) ||
+        ![null, "string"].includes(item.validUntil === null ? null : typeof item.validUntil) ||
+        ![null, "string"].includes(item.revokedAt === null ? null : typeof item.revokedAt) ||
+        ![null, "string"].includes(item.revocationReason === null ? null : typeof item.revocationReason)) {
       throw new TypeError("Malformed or duplicate verification key record.");
     }
     ids.add(item.keyId);

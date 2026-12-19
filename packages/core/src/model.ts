@@ -25,6 +25,8 @@ export type Diacritic = {
 export interface LexicalAtom {
   readonly kind: "lexical-atom";
   readonly base: string;
+  /** Unicode scalar value of `base`; not a phonetic classification. */
+  readonly baseCodePoint: number;
   readonly diacritics: readonly Diacritic[];
   readonly raw: string;
   readonly span: SourceSpan;

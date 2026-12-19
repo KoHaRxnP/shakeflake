@@ -23,39 +23,18 @@ A Unicode combining mark is not automatically an IPA diacritic. Unicode properti
 
 ## Inventory indexes
 
-`createInventoryDatabase()` builds exact-sequence, code-point, stable-ID, and
-system indexes over explicitly curated entries. It validates that each entry's
-stored code-point list exactly matches its literal Unicode sequence and can
-validate provenance source IDs against a supplied source registry.
-
-When a Unicode database is supplied, `resolveUnicode()` performs a literal
-code-point join and returns Unicode names/categories as Unicode metadata only.
-It does not derive IPA/extIPA membership, labels, or phonetic features. Multiple
-inventory entries may intentionally share a sequence; lookup therefore returns
-a list rather than assuming a one-to-one mapping.
+`createInventoryDatabase()` builds exact-sequence, code-point, stable-ID, and system indexes over explicitly curated entries. Unicode joins remain literal metadata joins.
 
 ## Phonetic annotations
 
-Phonetic descriptions are separate, provenance-bearing annotations linked to
-inventory entry IDs. The initial schema supports partial consonant and vowel
-descriptions; omitted properties mean "not specified", not a guessed default.
-Annotations require known source IDs, and a `verified` annotation requires a
-source locator. Multiple annotations may refer to one inventory entry so that
-conflicting analyses can be represented rather than silently overwritten.
+Phonetic descriptions are separate, provenance-bearing annotations linked to inventory entry IDs. Partial descriptions do not imply guessed defaults. Multiple annotations can represent competing analyses.
 
-## Diacritic interpretations
+## Diacritic interpretations and applications
 
-Diacritic symbols are inventory entries explicitly classified with
-`kind: "diacritic"`. Their phonetic interpretations are stored separately in
-the diacritic interpretation database and require a link to such an entry,
-a declared target scope and operation, a non-empty source-backed description,
-and provenance. Multiple interpretations may coexist for one symbol.
+A diacritic interpretation links an explicitly classified diacritic inventory entry to a source-backed description, target scope, and broad operation. Unicode combining-mark status never creates phonetic meaning.
 
-A Unicode combining-mark property does not create an inventory entry, classify
-a symbol as a diacritic, or supply its phonetic meaning. The schema currently
-stores explicit claims; it does not apply diacritics to segments or infer
-feature changes. No authoritative diacritic interpretations are populated yet.
+A diacritic attachment records a selected interpretation on a segment index and preserves the input/source order of attachments. It does not mutate the segment's phonetic features. The application database validates segment bounds, inventory links, interpretation links, and unique order positions.
 
-The current controlled vocabularies are data-model foundations, not claims
-that inventory or feature coverage is complete. No phonetic annotations are
-populated automatically from Unicode names, categories, or code-point properties.
+Composition constraints are explicit, provenance-bearing relationships between interpretation definitions: `may-co-occur`, `incompatible`, or `left-before-right`. They are stored as claims only. The database does not enforce, infer, or execute them; consumers must treat missing constraints as unknown, not as permission or prohibition.
+
+No authoritative diacritic interpretation or composition data is populated yet. Automatic application, feature mutation, normalization, and IPA/extIPA conformance remain unimplemented.

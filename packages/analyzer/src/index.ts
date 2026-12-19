@@ -344,6 +344,73 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function assertProvenance(value: unknown): asserts value is Provenance {
+  if (!isPlainRecord(value) || !Array.isArray(value.sourceIds) ||
+      !value.sourceIds.every(isNonEmptyString) ||
+      !["verified", "partially-verified", "unverified"].includes(String(value.status)) ||
+      (value.locator !== undefined && typeof value.locator !== "string") ||
+      (value.note !== undefined && typeof value.note !== "string")) {
+    throw new TypeError("Invalid provenance in Shakeflake analysis artifact.");
+  }
+}
+
+function assertDatasetIdentity(value: unknown): void {
+  if (value === null) return;
+  if (!isPlainRecord(value) || !isNonEmptyString(value.id) ||
+      !isNonEmptyString(value.version) || !isNonEmptyString(value.schemaVersion)) {
+    throw new TypeError("Invalid dataset identity in Shakeflake analysis artifact.");
+  }
+}
+
+function assertDatasetManifest(value: unknown): void {
+  if (value === null) return;
+  if (!isPlainRecord(value) || !Number.isSafeInteger(value.recordCount) ||
+      (value.recordCount as number) < 0 || !("identity" in value)) {
+    throw new TypeError("Invalid dataset manifest in Shakeflake analysis artifact.");
+  }
+  assertDatasetIdentity(value.identity);
+}
+
+function assertAnalysisManifest(value: unknown): void {
+  if (!isPlainRecord(value) || value.schemaVersion !== 1 ||
+      !["complete", "partial"].includes(String(value.identityCoverage)) ||
+      !isPlainRecord(value.contentFingerprints) ||
+      !("inventory" in value) || !("phonetics" in value) ||
+      !("diacritics" in value) || !("unicode" in value) ||
+      !(value.systems === null || (Array.isArray(value.systems) &&
+        value.systems.every(system => ["ipa", "extipa", "shared", "unclassified"].includes(String(system))))) ||
+      !(value.sourceIds === null || (Array.isArray(value.sourceIds) && value.sourceIds.every(isNonEmptyString)))) {
+    throw new TypeError("Invalid analysis dataset manifest.");
+  }
+  assertDatasetManifest(value.inventory);
+  assertDatasetManifest(value.phonetics);
+  assertDatasetManifest(value.diacritics);
+  if (value.unicode !== null) {
+    const unicode = value.unicode;
+    if (!isPlainRecord(unicode) || !isNonEmptyString(unicode.unicodeVersion) ||
+        !isNonEmptyString(unicode.sourceUrl) ||
+        !(unicode.sha256 === null || (typeof unicode.sha256 === "string" &&
+          /^sha256:[0-9a-f]{64}$/.test(unicode.sha256))) ||
+        !Number.isSafeInteger(unicode.recordCount) || (unicode.recordCount as number) < 0 ||
+        !Number.isSafeInteger(unicode.rangeCount) || (unicode.rangeCount as number) < 0 ||
+        !("dataset" in unicode)) {
+      throw new TypeError("Invalid Unicode dataset manifest.");
+    }
+    assertDatasetIdentity(unicode.dataset);
+  }
+  for (const key of ["inventory", "phonetics", "diacritics", "unicode"]) {
+    const fingerprint = value.contentFingerprints[key];
+    if (fingerprint !== null && (typeof fingerprint !== "string" ||
+        !/^sha256:[0-9a-f]{64}$/.test(fingerprint))) {
+      throw new TypeError(`Invalid ${key} dataset fingerprint.`);
+    }
+  }
+}
+
 function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifact {
   if (!isPlainRecord(value) || value.schemaVersion !== 1 ||
       !isPlainRecord(value.record) || value.record.schemaVersion !== 1 ||
@@ -352,16 +419,19 @@ function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifa
       typeof value.record.input.sha256 !== "string" ||
       !/^sha256:[0-9a-f]{64}$/.test(value.record.input.sha256) ||
       !isPlainRecord(value.record.parser) ||
-      typeof value.record.parser.version !== "string" ||
+      !isNonEmptyString(value.record.parser.version) ||
       !["ipa", "extipa", "unknown"].includes(String(value.record.parser.notation)) ||
       !isPlainRecord(value.record.parser.options) ||
-      !isPlainRecord(value.record.datasets) || value.record.datasets.schemaVersion !== 1 ||
+      !Object.entries(value.record.parser.options).every(([key, item]) =>
+        key.trim().length > 0 && (item === null || typeof item === "string" ||
+          typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)))) ||
       !isPlainRecord(value.result) ||
       !Array.isArray(value.result.matches) ||
       !Array.isArray(value.result.diagnostics) ||
       !Number.isSafeInteger(value.result.tokenCount) || (value.result.tokenCount as number) < 0) {
     throw new TypeError("Invalid Shakeflake analysis artifact structure.");
   }
+  assertAnalysisManifest(value.record.datasets);
 
   for (const match of value.result.matches) {
     if (!isPlainRecord(match) || typeof match.sequence !== "string" ||
@@ -375,22 +445,70 @@ function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifa
         (match.span.start as number) < 0 ||
         (match.span.end as number) < (match.span.start as number) ||
         !["resolved", "ambiguous"].includes(String(match.status)) ||
-        !Array.isArray(match.candidates)) {
+        !Array.isArray(match.candidates) ||
+        (match.status === "resolved" && match.candidates.length !== 1) ||
+        (match.status === "ambiguous" && match.candidates.length < 2)) {
       throw new TypeError("Invalid inventory match in Shakeflake analysis artifact.");
     }
     for (const candidate of match.candidates) {
       if (!isPlainRecord(candidate) || !isPlainRecord(candidate.entry) ||
-          typeof candidate.entry.id !== "string" ||
+          !isNonEmptyString(candidate.entry.id) || !isNonEmptyString(candidate.entry.sequence) ||
+          !["ipa", "extipa", "shared", "unclassified"].includes(String(candidate.entry.system)) ||
+          !["base-symbol", "diacritic", "suprasegmental", "other"].includes(String(candidate.entry.kind)) ||
+          !Array.isArray(candidate.entry.codePoints) ||
+          !candidate.entry.codePoints.every(point => Number.isSafeInteger(point) &&
+            (point as number) >= 0 && (point as number) <= 0x10ffff) ||
           !isPlainRecord(candidate.inventoryProvenance) ||
           !Array.isArray(candidate.phoneticAnnotations) ||
           !Array.isArray(candidate.provenanceEvidence) ||
-          !["unavailable", "complete", "incomplete"].includes(String(candidate.provenanceResolution))) {
+          !["unavailable", "complete", "incomplete"].includes(String(candidate.provenanceResolution)) ||
+          !["unavailable", "not-recorded", "range-only", "partially-recorded", "recorded"].includes(String(candidate.unicodeState)) ||
+          !["unavailable", "not-recorded", "recorded", "not-applicable"].includes(String(candidate.diacriticInterpretationState)) ||
+          !Array.isArray(candidate.diacriticInterpretations)) {
         throw new TypeError("Invalid inventory candidate in Shakeflake analysis artifact.");
+      }
+      if (candidate.entry.sequence !== match.sequence) {
+        throw new TypeError("Inventory candidate sequence does not match its enclosing match.");
+      }
+      assertProvenance(candidate.inventoryProvenance);
+      for (const annotation of candidate.phoneticAnnotations) {
+        if (!isPlainRecord(annotation) || !isNonEmptyString(annotation.id) ||
+            !isNonEmptyString(annotation.inventoryEntryId) ||
+            !isPlainRecord(annotation.description) || !isPlainRecord(annotation.provenance)) {
+          throw new TypeError("Invalid phonetic annotation in analysis artifact.");
+        }
+        assertProvenance(annotation.provenance);
+      }
+      for (const interpretation of candidate.diacriticInterpretations) {
+        if (!isPlainRecord(interpretation) || !isNonEmptyString(interpretation.id) ||
+            !isNonEmptyString(interpretation.inventoryEntryId) ||
+            !isNonEmptyString(interpretation.meaning) ||
+            !isPlainRecord(interpretation.provenance)) {
+          throw new TypeError("Invalid diacritic interpretation in analysis artifact.");
+        }
+        assertProvenance(interpretation.provenance);
+      }
+      for (const evidence of candidate.provenanceEvidence) {
+        if (!isPlainRecord(evidence) ||
+            !["inventory", "phonetic-annotation", "diacritic-interpretation"].includes(String(evidence.category)) ||
+            !isNonEmptyString(evidence.recordId) || !isPlainRecord(evidence.provenance) ||
+            !Array.isArray(evidence.sources) || !Array.isArray(evidence.unresolvedSourceIds) ||
+            !evidence.unresolvedSourceIds.every(isNonEmptyString)) {
+          throw new TypeError("Invalid provenance evidence in analysis artifact.");
+        }
+        assertProvenance(evidence.provenance);
+        for (const source of evidence.sources) {
+          if (!isPlainRecord(source) || !isNonEmptyString(source.id) ||
+              !isNonEmptyString(source.title) || !isNonEmptyString(source.url) ||
+              !["official-ipa", "unicode", "publication", "project"].includes(String(source.kind))) {
+            throw new TypeError("Invalid provenance source in analysis artifact.");
+          }
+        }
       }
     }
   }
   for (const diagnostic of value.result.diagnostics) {
-    if (!isPlainRecord(diagnostic) || typeof diagnostic.code !== "string" ||
+    if (!isPlainRecord(diagnostic) || !isNonEmptyString(diagnostic.code) ||
         typeof diagnostic.message !== "string" || !isPlainRecord(diagnostic.span) ||
         !Number.isSafeInteger(diagnostic.span.start) ||
         !Number.isSafeInteger(diagnostic.span.end) ||
@@ -399,6 +517,14 @@ function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifa
       throw new TypeError("Invalid parser diagnostic in Shakeflake analysis artifact.");
     }
   }
+}
+
+function deepFreezeJson<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreezeJson(child);
+    Object.freeze(value);
+  }
+  return value;
 }
 
 /**

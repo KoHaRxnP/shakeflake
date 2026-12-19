@@ -36,9 +36,8 @@ describe("parser", () => {
   });
 
   it("builds chained tie-bar clusters and leaves interrupted markers ungrouped", () => {
-    expect(parse("t͡s͡t").syntax.children[0].kind).toBe("tie-bar-cluster");
-    expect(parse("t͡ s").syntax.children.map((node) => node.kind))
-      .toEqual(["token", "token", "token"]);
+    expect(parse("t͡s͡t").syntax.children[0]!.kind).toBe("tie-bar-cluster");
+    expect(parse("t͡ s").syntax.children.map((node) => node.kind)).toEqual(["token", "token", "token"]);
   });
 
   it("keeps dangling tie bars as ordinary structural nodes", () => {
@@ -48,14 +47,12 @@ describe("parser", () => {
 
   it("groups contiguous tone symbols in the syntax tree", () => {
     const expression = parse("˥˩a");
-    expect(expression.syntax.children.map((node) => node.kind))
-      .toEqual(["tone-symbol-run", "token"]);
-    expect(expression.syntax.children[0].raw).toBe("˥˩");
+    expect(expression.syntax.children.map((node) => node.kind)).toEqual(["tone-symbol-run", "token"]);
+    expect(expression.syntax.children[0]!.raw).toBe("˥˩");
   });
 
   it("does not group tone symbols across intervening segments", () => {
-    expect(parse("˥a˩").syntax.children.map((node) => node.kind))
-      .toEqual(["token", "token", "token"]);
+    expect(parse("˥a˩").syntax.children.map((node) => node.kind)).toEqual(["token", "token", "token"]);
   });
 
   it("recognizes length marks without attaching phonetic meaning", () => {
@@ -72,7 +69,35 @@ describe("parser", () => {
     )).toEqual(["stress-mark", "stress-mark"]);
   });
 
-  it("tracks half-open UTF-16 source spans, including supplementary characters", () => {\n    const expression = parse("[😀t͡s]");\n    expect(expression.tokens.map((token) => token.span)).toEqual([\n      { start: 1, end: 3 }, { start: 3, end: 4 }, { start: 4, end: 5 }\n    ]);\n    expect(expression.syntax.span).toEqual({ start: 1, end: 5 });\n    expect(expression.syntax.children[1].span).toEqual({ start: 3, end: 5 });\n  });\n\n  it("reports dangling tie bars and unmatched delimiters with source spans", () => {\n    const dangling = parse("[t͡]");\n    expect(dangling.diagnostics).toContainEqual({\n      code: "DANGLING_TIE_BAR", severity: "warning",\n      message: "Tie bar is not positioned between two segment tokens in the current structural model.",\n      span: { start: 2, end: 3 }\n    });\n    const unmatched = parse("[abc");\n    expect(unmatched.diagnostics[0]).toMatchObject({\n      code: "UNMATCHED_OPEN_DELIMITER", span: { start: 0, end: 1 }\n    });\n  });\n\n  it("preserves exact source across the complete syntax tree", () => {
+  it("tracks half-open UTF-16 source spans, including supplementary characters", () => {
+    const expression = parse("[😀.t͡s]");
+    expect(expression.tokens.map((token) => token.span)).toEqual([
+      { start: 1, end: 3 },
+      { start: 3, end: 4 },
+      { start: 4, end: 5 },
+      { start: 5, end: 6 },
+      { start: 6, end: 7 }
+    ]);
+    expect(expression.syntax.span).toEqual({ start: 1, end: 7 });
+    expect(expression.syntax.children[2]!.span).toEqual({ start: 4, end: 7 });
+  });
+
+  it("reports dangling tie bars and unmatched delimiters with source spans", () => {
+    const dangling = parse("[t͡]");
+    expect(dangling.diagnostics).toContainEqual({
+      code: "DANGLING_TIE_BAR",
+      severity: "warning",
+      message: "Tie bar is not positioned between two segment tokens in the current structural model.",
+      span: { start: 2, end: 3 }
+    });
+    const unmatched = parse("[abc");
+    expect(unmatched.diagnostics[0]).toMatchObject({
+      code: "UNMATCHED_OPEN_DELIMITER",
+      span: { start: 0, end: 1 }
+    });
+  });
+
+  it("preserves exact source across the complete syntax tree", () => {
     const source = "[ˈt͡sːã˥˩]";
     const expression = parse(source);
     expect(serialize(expression)).toBe(source);

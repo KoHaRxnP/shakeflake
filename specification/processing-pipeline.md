@@ -44,3 +44,7 @@ Serialization / explicit normalization
 
 
 The analysis context also checks dependency identity: an optional phonetic or diacritic database must have been constructed against the exact inventory database instance supplied to the context. When a context source registry is supplied, metadata for source IDs present in both registries must agree; intentionally omitted IDs remain unresolved. These checks prevent accidental mixing of independently constructed datasets; they do not independently verify the truth of source claims.
+
+## Analysis manifest
+
+Each reusable analysis context exposes a frozen, versioned manifest describing the inventory and optional annotation datasets actually supplied, their declared identities and record counts, Unicode release/source/digest metadata when available, selected system filters, and the context source-ID set. `identityCoverage` is `complete` only when every included database has a declared dataset identity; otherwise it is `partial`. This is an identity-coverage indicator, not a claim of byte-for-byte reproducibility: declared identities are caller supplied, and only a provided SHA-256 can identify exact source bytes.

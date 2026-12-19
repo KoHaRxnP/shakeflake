@@ -330,6 +330,132 @@ export async function createAnalysisArtifact(
   });
 }
 
+
+export interface SerializedAnalysisArtifact {
+  readonly format: "shakeflake-analysis-artifact";
+  readonly formatVersion: 1;
+  readonly payload: AnalysisArtifact;
+  readonly integrity: string;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifact {
+  if (!isPlainRecord(value) || value.schemaVersion !== 1 ||
+      !isPlainRecord(value.record) || value.record.schemaVersion !== 1 ||
+      !isPlainRecord(value.record.input) ||
+      typeof value.record.input.source !== "string" ||
+      typeof value.record.input.sha256 !== "string" ||
+      !/^sha256:[0-9a-f]{64}$/.test(value.record.input.sha256) ||
+      !isPlainRecord(value.record.parser) ||
+      typeof value.record.parser.version !== "string" ||
+      !["ipa", "extipa", "unknown"].includes(String(value.record.parser.notation)) ||
+      !isPlainRecord(value.record.parser.options) ||
+      !isPlainRecord(value.record.datasets) || value.record.datasets.schemaVersion !== 1 ||
+      !isPlainRecord(value.result) ||
+      !Array.isArray(value.result.matches) ||
+      !Array.isArray(value.result.diagnostics) ||
+      !Number.isSafeInteger(value.result.tokenCount) || (value.result.tokenCount as number) < 0) {
+    throw new TypeError("Invalid Shakeflake analysis artifact structure.");
+  }
+
+  for (const match of value.result.matches) {
+    if (!isPlainRecord(match) || typeof match.sequence !== "string" ||
+        !Number.isSafeInteger(match.startTokenIndex) ||
+        !Number.isSafeInteger(match.endTokenIndex) ||
+        (match.startTokenIndex as number) < 0 ||
+        (match.endTokenIndex as number) < (match.startTokenIndex as number) ||
+        !isPlainRecord(match.span) ||
+        !Number.isSafeInteger(match.span.start) ||
+        !Number.isSafeInteger(match.span.end) ||
+        (match.span.start as number) < 0 ||
+        (match.span.end as number) < (match.span.start as number) ||
+        !["resolved", "ambiguous"].includes(String(match.status)) ||
+        !Array.isArray(match.candidates)) {
+      throw new TypeError("Invalid inventory match in Shakeflake analysis artifact.");
+    }
+    for (const candidate of match.candidates) {
+      if (!isPlainRecord(candidate) || !isPlainRecord(candidate.entry) ||
+          typeof candidate.entry.id !== "string" ||
+          !isPlainRecord(candidate.inventoryProvenance) ||
+          !Array.isArray(candidate.phoneticAnnotations) ||
+          !Array.isArray(candidate.provenanceEvidence) ||
+          !["unavailable", "complete", "incomplete"].includes(String(candidate.provenanceResolution))) {
+        throw new TypeError("Invalid inventory candidate in Shakeflake analysis artifact.");
+      }
+    }
+  }
+  for (const diagnostic of value.result.diagnostics) {
+    if (!isPlainRecord(diagnostic) || typeof diagnostic.code !== "string" ||
+        typeof diagnostic.message !== "string" || !isPlainRecord(diagnostic.span) ||
+        !Number.isSafeInteger(diagnostic.span.start) ||
+        !Number.isSafeInteger(diagnostic.span.end) ||
+        (diagnostic.span.start as number) < 0 ||
+        (diagnostic.span.end as number) < (diagnostic.span.start as number)) {
+      throw new TypeError("Invalid parser diagnostic in Shakeflake analysis artifact.");
+    }
+  }
+}
+
+/**
+ * Serializes an artifact as canonical JSON with a SHA-256 integrity digest.
+ * The digest detects accidental changes; it is not a signature or proof of origin.
+ */
+export async function serializeAnalysisArtifact(artifact: AnalysisArtifact): Promise<string> {
+  assertAnalysisArtifact(artifact);
+  const { fingerprintDatasetContent, canonicalizeDatasetContent } = await import("@shakeflake/data");
+  const payload = JSON.parse(canonicalizeDatasetContent(artifact)) as AnalysisArtifact;
+  const integrity = await fingerprintDatasetContent(payload);
+  const envelope: SerializedAnalysisArtifact = {
+    format: "shakeflake-analysis-artifact",
+    formatVersion: 1,
+    payload,
+    integrity
+  };
+  return canonicalizeDatasetContent(envelope);
+}
+
+/**
+ * Parses and validates a serialized artifact, including its envelope digest and
+ * the source-input digest. This validates structure and accidental integrity,
+ * but does not authenticate the producer or guarantee execution replay.
+ */
+export async function deserializeAnalysisArtifact(serialized: string): Promise<AnalysisArtifact> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(serialized) as unknown;
+  } catch {
+    throw new TypeError("Serialized Shakeflake analysis artifact is not valid JSON.");
+  }
+  if (!isPlainRecord(parsed) ||
+      parsed.format !== "shakeflake-analysis-artifact" ||
+      parsed.formatVersion !== 1 ||
+      typeof parsed.integrity !== "string" ||
+      !/^sha256:[0-9a-f]{64}$/.test(parsed.integrity) ||
+      !("payload" in parsed)) {
+    throw new TypeError("Unsupported or invalid Shakeflake analysis artifact envelope.");
+  }
+  assertAnalysisArtifact(parsed.payload);
+  const { fingerprintDatasetContent } = await import("@shakeflake/data");
+  const actualIntegrity = await fingerprintDatasetContent(parsed.payload);
+  if (actualIntegrity !== parsed.integrity) {
+    throw new Error("Shakeflake analysis artifact integrity check failed.");
+  }
+  const expectedInputDigest = await fingerprintDatasetContent({
+    source: parsed.payload.record.input.source,
+    notation: parsed.payload.record.parser.notation,
+    options: parsed.payload.record.parser.options
+  });
+  if (expectedInputDigest !== parsed.payload.record.input.sha256) {
+    throw new Error("Shakeflake analysis artifact input digest does not match its recorded input.");
+  }
+  return parsed.payload;
+}
+
 export interface AnalysisContextInput {
   readonly inventory: InventoryDatabase;
   readonly phoneticDatabase?: import("@shakeflake/data").PhoneticAnnotationDatabase;

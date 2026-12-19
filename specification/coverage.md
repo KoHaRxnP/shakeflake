@@ -12,7 +12,9 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | IPA inventory | Seed only; indexed | Not complete; current entries are explicitly unverified. |
 | IPA diacritics | Not implemented as a semantic inventory | Parser preserves grapheme text without assigning phonetic meaning. |
 | extIPA inventory | Not implemented | Requires authoritative extIPA source review. |
-| Inventory indexing | Initial implementation | Exact-sequence, code-point, ID, and system indexes; validation and optional literal Unicode joins. |\n| Phonetic feature analysis | Not implemented | No feature inference is currently performed. |
+| Inventory indexing | Initial implementation | Exact-sequence, code-point, ID, and system indexes; validation and optional literal Unicode joins. |
+| Phonetic annotation schema | Initial implementation | Partial consonant/vowel descriptions with inventory links and source validation; no authoritative annotations populated. |
+| Phonetic feature analysis | Not implemented | No feature inference is currently performed. |
 | Full IPA/extIPA grammar | Not implemented | Current parser is a conservative structural prototype. |
 | Conformance suite | Initial tests | Must be expanded from authoritative examples and edge cases. |
 

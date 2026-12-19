@@ -259,6 +259,32 @@ describe("inventory sequence analysis", () => {
     }))).rejects.toThrow(/integrity check/);
   });
 
+  it("freezes restored artifacts and independently validates the recorded input digest", async () => {
+    const { fingerprintDatasetContent } = await import("../packages/data/src/fingerprint.js");
+    const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
+      parserVersion: "0.1.0"
+    });
+    const serialized = await serializeAnalysisArtifact(artifact);
+    const envelope = JSON.parse(serialized) as {
+      payload: { record: { input: { source: string } } };
+      integrity: string;
+      format: string;
+      formatVersion: number;
+    };
+    envelope.payload.record.input.source = "q";
+    envelope.integrity = await fingerprintDatasetContent(envelope.payload);
+    const forgedButRehashed = JSON.stringify(envelope);
+    await expect(deserializeAnalysisArtifact(forgedButRehashed))
+      .rejects.toThrow(/input digest does not match/);
+
+    const restored = await deserializeAnalysisArtifact(serialized);
+    expect(Object.isFrozen(restored)).toBe(true);
+    expect(Object.isFrozen(restored.record)).toBe(true);
+    expect(Object.isFrozen(restored.result.matches)).toBe(true);
+  });
+
   it("returns no matches for an empty inventory", () => {
     const database = createInventoryDatabase({ entries: [], sources: SOURCES });
     expect(database.maxSequenceCodePoints).toBe(0);

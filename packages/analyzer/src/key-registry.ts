@@ -455,3 +455,120 @@ export function revokeVerificationKey(
   }];
   return createVerificationKeyRegistry(records, history);
 }
+
+
+export interface SignedVerificationKeyRegistryCheckpoint {
+  readonly format: "shakeflake-verification-key-registry-checkpoint";
+  readonly formatVersion: 1;
+  readonly registryDigest: string;
+  readonly historyCount: number;
+  readonly createdAt: string;
+  readonly signerKeyId: string;
+  readonly previousCheckpointDigest: string | null;
+  readonly signature: string;
+}
+export type RegistryCheckpointVerification =
+  | { readonly status: "valid"; readonly checkpointDigest: string; readonly registryDigest: string }
+  | { readonly status: "invalid-signature" | "registry-mismatch" | "chain-mismatch"; readonly checkpointDigest: string | null };
+
+/** Canonical bytes signed by the checkpoint authority. */
+function checkpointPayload(checkpoint: Omit<SignedVerificationKeyRegistryCheckpoint, "signature">): string {
+  return JSON.stringify({
+    format: checkpoint.format,
+    formatVersion: checkpoint.formatVersion,
+    registryDigest: checkpoint.registryDigest,
+    historyCount: checkpoint.historyCount,
+    createdAt: checkpoint.createdAt,
+    signerKeyId: checkpoint.signerKeyId,
+    previousCheckpointDigest: checkpoint.previousCheckpointDigest
+  });
+}
+function checkpointDigestPayload(checkpoint: SignedVerificationKeyRegistryCheckpoint): string {
+  return JSON.stringify({
+    ...JSON.parse(checkpointPayload(checkpoint)),
+    signature: checkpoint.signature
+  });
+}
+
+/**
+ * Create a detached, signed checkpoint of the exact persisted registry snapshot.
+ * Store the returned checkpoint independently (for example, in a separately
+ * controlled audit system); storing it beside the registry alone is not an anchor.
+ */
+export async function createVerificationKeyRegistryCheckpoint(
+  registry: VerificationKeyRegistry,
+  privateKey: CryptoKey,
+  signerKeyId: string,
+  options: { readonly createdAt: string; readonly previousCheckpointDigest?: string | null }
+): Promise<SignedVerificationKeyRegistryCheckpoint> {
+  if (privateKey.type !== "private" || privateKey.algorithm.name !== "ECDSA" ||
+      (privateKey.algorithm as EcKeyAlgorithm).namedCurve !== "P-256" ||
+      !privateKey.usages.includes("sign")) {
+    throw new TypeError("Checkpoint signing requires an ECDSA P-256 private key with sign usage.");
+  }
+  if (typeof signerKeyId !== "string" || !signerKeyId.trim()) throw new TypeError("Checkpoint signer key ID must be non-empty.");
+  const createdAt = timestamp(options.createdAt, "createdAt");
+  const previous = options.previousCheckpointDigest ?? null;
+  if (previous !== null && !/^sha256:[0-9a-f]{64}$/.test(previous)) {
+    throw new TypeError("previousCheckpointDigest must be a SHA-256 checkpoint digest or null.");
+  }
+  const serializedRegistry = await serializeVerificationKeyRegistry(registry);
+  const unsigned = {
+    format: "shakeflake-verification-key-registry-checkpoint" as const,
+    formatVersion: 1 as const,
+    registryDigest: await digestText(serializedRegistry),
+    historyCount: registry.history().length,
+    createdAt,
+    signerKeyId: signerKeyId.trim(),
+    previousCheckpointDigest: previous
+  };
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, privateKey, new TextEncoder().encode(checkpointPayload(unsigned))
+  );
+  return Object.freeze({ ...unsigned, signature: base64UrlEncode(new Uint8Array(signature)) });
+}
+
+/**
+ * Verify the checkpoint signature, exact registry snapshot digest, and optionally
+ * its predecessor link. The caller must obtain the checkpoint from an independent
+ * trust domain for it to function as an external anchor.
+ */
+export async function verifyVerificationKeyRegistryCheckpoint(
+  checkpoint: SignedVerificationKeyRegistryCheckpoint,
+  registry: VerificationKeyRegistry,
+  publicKey: CryptoKey,
+  options: { readonly expectedPreviousCheckpointDigest?: string | null } = {}
+): Promise<RegistryCheckpointVerification> {
+  if (!checkpoint || checkpoint.format !== "shakeflake-verification-key-registry-checkpoint" ||
+      checkpoint.formatVersion !== 1 || typeof checkpoint.signerKeyId !== "string" ||
+      !checkpoint.signerKeyId.trim() || !Number.isSafeInteger(checkpoint.historyCount) ||
+      checkpoint.historyCount < 0 || typeof checkpoint.registryDigest !== "string" ||
+      !/^sha256:[0-9a-f]{64}$/.test(checkpoint.registryDigest) ||
+      !(checkpoint.previousCheckpointDigest === null ||
+        (typeof checkpoint.previousCheckpointDigest === "string" && /^sha256:[0-9a-f]{64}$/.test(checkpoint.previousCheckpointDigest))) ||
+      typeof checkpoint.signature !== "string" || !/^[A-Za-z0-9_-]+$/.test(checkpoint.signature)) {
+    throw new TypeError("Malformed verification key registry checkpoint.");
+  }
+  if (Object.keys(checkpoint).sort().join(",") !==
+      "createdAt,format,formatVersion,historyCount,previousCheckpointDigest,registryDigest,signature,signerKeyId") {
+    throw new TypeError("Checkpoint contains unsupported fields.");
+  }
+  timestamp(checkpoint.createdAt, "checkpoint.createdAt");
+  validatePublicKey(publicKey);
+  const checkpointDigest = await digestText(checkpointDigestPayload(checkpoint));
+  if (options.expectedPreviousCheckpointDigest !== undefined &&
+      checkpoint.previousCheckpointDigest !== options.expectedPreviousCheckpointDigest) {
+    return { status: "chain-mismatch", checkpointDigest };
+  }
+  const valid = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" }, publicKey,
+    base64UrlDecode(checkpoint.signature), new TextEncoder().encode(checkpointPayload(checkpoint))
+  );
+  if (!valid) return { status: "invalid-signature", checkpointDigest };
+  const serializedRegistry = await serializeVerificationKeyRegistry(registry);
+  const registryDigest = await digestText(serializedRegistry);
+  if (checkpoint.registryDigest !== registryDigest || checkpoint.historyCount !== registry.history().length) {
+    return { status: "registry-mismatch", checkpointDigest };
+  }
+  return { status: "valid", checkpointDigest, registryDigest };
+}

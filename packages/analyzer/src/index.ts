@@ -87,3 +87,46 @@ export function resolveInventoryMatches(
   }
   return matches;
 }
+
+
+export interface InventoryCandidateAnalysis {
+  readonly entry: InventoryEntry;
+  /** Inventory-record evidence; this does not verify its phonetic interpretation. */
+  readonly inventoryProvenance: InventoryEntry["provenance"];
+  /** null means no annotation database was supplied. */
+  readonly phoneticAnnotations: readonly import("@shakeflake/data").PhoneticAnnotation[];
+  readonly annotationState: "unavailable" | "not-recorded" | "recorded";
+}
+
+export interface DetailedInventorySequenceMatch extends Omit<InventorySequenceMatch, "candidates"> {
+  readonly candidates: readonly InventoryCandidateAnalysis[];
+}
+
+/**
+ * Resolves literal inventory spans and attaches separately curated phonetic
+ * annotations to each candidate. Ambiguous inventory matches stay ambiguous;
+ * annotations are never used to select or rank a candidate.
+ */
+export function resolveInventoryMatchesDetailed(
+  expression: PhoneticExpression,
+  database: InventoryDatabase,
+  phoneticDatabase?: import("@shakeflake/data").PhoneticAnnotationDatabase,
+  systems?: readonly InventorySystem[]
+): DetailedInventorySequenceMatch[] {
+  return resolveInventoryMatches(expression, database, systems).map((match) => ({
+    ...match,
+    candidates: Object.freeze(match.candidates.map((entry) => {
+      const annotations = phoneticDatabase
+        ? phoneticDatabase.findByInventoryEntry(entry.id)
+        : [];
+      return Object.freeze({
+        entry,
+        inventoryProvenance: entry.provenance,
+        phoneticAnnotations: annotations,
+        annotationState: phoneticDatabase
+          ? annotations.length > 0 ? "recorded" as const : "not-recorded" as const
+          : "unavailable" as const
+      });
+    }))
+  }));
+}

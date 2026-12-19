@@ -8,6 +8,11 @@ export interface UnicodeDatabaseInput {
   readonly sha256?: string;
 }
 
+export type UnicodeCodePointResolution =
+  | { readonly status: "record"; readonly codePoint: number; readonly record: UnicodeCharacterRecord }
+  | { readonly status: "range"; readonly codePoint: number; readonly range: UnicodeDataRange }
+  | { readonly status: "missing"; readonly codePoint: number };
+
 export interface UnicodeDatabase {
   readonly unicodeVersion: string;
   readonly sourceUrl: string;
@@ -16,6 +21,7 @@ export interface UnicodeDatabase {
   readonly rangeCount: number;
   getByCodePoint(codePoint: number): UnicodeCharacterRecord | null;
   getRangeByCodePoint(codePoint: number): UnicodeDataRange | null;
+  resolveCodePoint(codePoint: number): UnicodeCodePointResolution;
   findByName(name: string): UnicodeCharacterRecord | null;
   findByGeneralCategory(category: string): readonly UnicodeCharacterRecord[];
   findByCanonicalCombiningClass(value: number): readonly UnicodeCharacterRecord[];
@@ -109,6 +115,21 @@ export function createUnicodeDatabase(input: UnicodeDatabaseInput): UnicodeDatab
         else return range;
       }
       return null;
+    },
+    resolveCodePoint(codePoint: number): UnicodeCodePointResolution {
+      assertCodePoint(codePoint);
+      const record = records.get(codePoint);
+      if (record) return Object.freeze({ status: "record" as const, codePoint, record });
+      let low = 0;
+      let high = ranges.length - 1;
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const range = ranges[mid]!;
+        if (codePoint < range.startCodePoint) high = mid - 1;
+        else if (codePoint > range.endCodePoint) low = mid + 1;
+        else return Object.freeze({ status: "range" as const, codePoint, range });
+      }
+      return Object.freeze({ status: "missing" as const, codePoint });
     },
     findByName(name: string) {
       return names.get(normalizeName(name)) ?? null;

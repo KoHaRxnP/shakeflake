@@ -130,3 +130,68 @@ export function resolveInventoryMatchesDetailed(
     }))
   }));
 }
+
+
+export interface EnrichedInventoryCandidateAnalysis extends InventoryCandidateAnalysis {
+  /** null means the inventory database has no Unicode database attached. */
+  readonly unicode: import("@shakeflake/data").InventoryUnicodeMatch | null;
+  readonly unicodeState: "unavailable" | "not-recorded" | "partially-recorded" | "recorded";
+  /** null means no diacritic interpretation database was supplied. */
+  readonly diacriticInterpretations: readonly import("@shakeflake/data").DiacriticInterpretation[];
+  readonly diacriticInterpretationState: "unavailable" | "not-recorded" | "recorded" | "not-applicable";
+}
+
+export interface EnrichedInventorySequenceMatch extends Omit<DetailedInventorySequenceMatch, "candidates"> {
+  readonly candidates: readonly EnrichedInventoryCandidateAnalysis[];
+}
+
+/**
+ * Adds literal Unicode metadata and explicitly curated diacritic interpretations
+ * to each inventory candidate. Unicode properties never create IPA membership
+ * or phonetic meaning. No candidate is selected from annotation content.
+ */
+export function resolveInventoryMatchesEnriched(
+  expression: PhoneticExpression,
+  database: InventoryDatabase,
+  options: {
+    readonly phoneticDatabase?: import("@shakeflake/data").PhoneticAnnotationDatabase;
+    readonly diacriticDatabase?: import("@shakeflake/data").DiacriticDatabase;
+    readonly systems?: readonly InventorySystem[];
+  } = {}
+): EnrichedInventorySequenceMatch[] {
+  return resolveInventoryMatchesDetailed(
+    expression,
+    database,
+    options.phoneticDatabase,
+    options.systems
+  ).map((match) => ({
+    ...match,
+    candidates: Object.freeze(match.candidates.map((candidate) => {
+      const unicode = database.resolveUnicode(candidate.entry.id);
+      const unicodeRecords = unicode?.unicodeRecords ?? [];
+      const presentCount = unicodeRecords.filter(record => record !== null).length;
+      const unicodeState = unicode === null
+        ? "unavailable" as const
+        : presentCount === 0
+          ? "not-recorded" as const
+          : presentCount === unicodeRecords.length
+            ? "recorded" as const
+            : "partially-recorded" as const;
+      const isDiacritic = candidate.entry.kind === "diacritic";
+      const interpretations = isDiacritic && options.diacriticDatabase
+        ? options.diacriticDatabase.findByInventoryEntry(candidate.entry.id)
+        : [];
+      return Object.freeze({
+        ...candidate,
+        unicode,
+        unicodeState,
+        diacriticInterpretations: interpretations,
+        diacriticInterpretationState: !isDiacritic
+          ? "not-applicable" as const
+          : options.diacriticDatabase
+            ? interpretations.length > 0 ? "recorded" as const : "not-recorded" as const
+            : "unavailable" as const
+      });
+    }))
+  }));
+}

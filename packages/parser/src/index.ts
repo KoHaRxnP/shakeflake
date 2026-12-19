@@ -1,6 +1,7 @@
 import type {
   BoundaryToken,
   ParseDiagnostic,
+  OrphanCombiningMarkToken,
   PhoneticExpression,
   PhoneticGroup,
   PhoneticRelation,
@@ -35,7 +36,7 @@ function structuralToken(value: string, role: StructuralToken["role"], span: Sou
   };
 }
 
-function makeSegment(raw: string, span: SourceSpan): LexicalAtom {
+function makeLexicalAtom(raw: string, span: SourceSpan): LexicalAtom {
   const baseScalars: string[] = [];
   const diacritics: { text: string; codePoints: number[] }[] = [];
   for (const scalar of raw) {
@@ -54,7 +55,7 @@ function tokenize(body: string, bodyOffset: number): PhoneticToken[] {
   let offset = 0;
   const flushSegment = () => {
     if (segment.length > 0) {
-      tokens.push(makeSegment(segment, { start: bodyOffset + segmentStart, end: bodyOffset + segmentEnd }));
+      tokens.push(makeLexicalAtom(segment, { start: bodyOffset + segmentStart, end: bodyOffset + segmentEnd }));
       segment = "";
     }
   };
@@ -79,9 +80,20 @@ function tokenize(body: string, bodyOffset: number): PhoneticToken[] {
       flushSegment();
       const token: BoundaryToken = { kind: "boundary", value: character, raw: character, span };
       tokens.push(token);
-    } else if (isCombiningMark(character) && segment.length > 0) {
-      segment += character;
-      segmentEnd = offset;
+    } else if (isCombiningMark(character)) {
+      if (segment.length > 0) {
+        segment += character;
+        segmentEnd = offset;
+      } else {
+        const orphan: OrphanCombiningMarkToken = {
+          kind: "orphan-combining-mark",
+          value: character,
+          codePoints: [character.codePointAt(0)!],
+          raw: character,
+          span
+        };
+        tokens.push(orphan);
+      }
     } else {
       flushSegment();
       segmentStart = start;
@@ -218,12 +230,20 @@ export function parse(source: string, options: ParseOptions = {}): PhoneticExpre
 
   const tokens = tokenize(body, bodyOffset);
   tokens.forEach((token, index) => {
+    if (token.kind === "orphan-combining-mark") {
+      diagnostics.push({
+        code: "ORPHAN_COMBINING_MARK", severity: "warning",
+        message: "Combining mark has no preceding lexical atom in the current token stream.",
+        span: token.span
+      });
+      return;
+    }
     if (token.kind !== "structural" || token.role !== "tie-bar") return;
     if (index === 0 || index + 1 >= tokens.length ||
         tokens[index - 1]!.kind !== "lexical-atom" || tokens[index + 1]!.kind !== "lexical-atom") {
       diagnostics.push({
         code: "DANGLING_TIE_BAR", severity: "warning",
-        message: "Tie bar is not positioned between two segment tokens in the current structural model.",
+        message: "Tie bar is not positioned between two lexical atoms in the current structural model.",
         span: token.span
       });
     }

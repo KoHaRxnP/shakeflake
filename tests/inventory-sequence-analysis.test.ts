@@ -571,6 +571,7 @@ describe("inventory sequence analysis", () => {
     const serialized = await serializeVerificationKeyRegistry(registry);
     const restored = await deserializeVerificationKeyRegistry(serialized);
     expect(restored.get("old-key")?.trust).toBe("trusted");
+    expect(restored.get("old-key")?.purposes).toEqual(["verification-report-signing"]);
     expect(restored.get("old-key")?.publicKey.usages).toEqual(["verify"]);
     expect(await serializeVerificationKeyRegistry(restored)).toBe(serialized);
     const tampered = JSON.parse(serialized) as Record<string, unknown>;

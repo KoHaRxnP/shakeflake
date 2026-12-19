@@ -285,20 +285,31 @@ describe("inventory sequence analysis", () => {
     expect(Object.isFrozen(restored.result.matches)).toBe(true);
   });
 
-  it("reproduces a stored artifact against the same parser and dataset context", async () => {
+  it("reproduces artifacts only when declared runtime and dataset identities match", async () => {
     const database = createInventoryDatabase({
       entries: [...INITIAL_INVENTORY],
       sources: SOURCES,
       dataset: { id: "shakeflake.seed-inventory", version: "0.1.0", schemaVersion: "1" }
     });
     const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const runtime = { analyzerVersion: "0.1.0", coreVersion: "0.1.0", dataVersion: "0.1.0" };
     const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
+      parserVersion: "0.1.0",
+      runtime
+    });
+    expect(await verifyAnalysisArtifact(artifact, context, { parserVersion: "0.1.0", runtime }))
+      .toEqual({ status: "reproduced", differences: [] });
+    expect(await verifyAnalysisArtifact(artifact, context, {
+      parserVersion: "0.1.0",
+      runtime: { ...runtime, analyzerVersion: "0.2.0" }
+    })).toEqual({ status: "incompatible", differences: ["runtime.analyzerVersion"] });
+    expect(await verifyAnalysisArtifact(artifact, context, { parserVersion: "0.2.0", runtime }))
+      .toEqual({ status: "incompatible", differences: ["parser.version"] });
+    const legacyArtifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
       parserVersion: "0.1.0"
     });
-    expect(await verifyAnalysisArtifact(artifact, context, { parserVersion: "0.1.0" }))
-      .toEqual({ status: "reproduced", differences: [] });
-    expect(await verifyAnalysisArtifact(artifact, context, { parserVersion: "0.2.0" }))
-      .toEqual({ status: "incompatible", differences: ["parser.version"] });
+    expect(await verifyAnalysisArtifact(legacyArtifact, context, { parserVersion: "0.1.0", runtime }))
+      .toEqual({ status: "incompatible", differences: ["runtime.identity"] });
   });
 
   it("returns no matches for an empty inventory", () => {

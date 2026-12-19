@@ -106,12 +106,10 @@ function deriveSyntaxTree(tokens: readonly PhoneticToken[], raw: string, bodyOff
     if (first.kind === "segment") {
       const members: TokenSyntaxNode[] = [tokenNode(tokens, index)];
       let cursor = index;
-      while (
-        cursor + 2 < tokens.length &&
-        tokens[cursor + 1]!.kind === "structural" &&
-        tokens[cursor + 1]!.role === "tie-bar" &&
-        tokens[cursor + 2]!.kind === "segment"
-      ) {
+      while (cursor + 2 < tokens.length) {
+        const marker = tokens[cursor + 1]!;
+        const right = tokens[cursor + 2]!;
+        if (marker.kind !== "structural" || marker.role !== "tie-bar" || right.kind !== "segment") break;
         members.push(tokenNode(tokens, cursor + 1), tokenNode(tokens, cursor + 2));
         cursor += 2;
       }
@@ -127,7 +125,11 @@ function deriveSyntaxTree(tokens: readonly PhoneticToken[], raw: string, bodyOff
     }
     if (first.kind === "structural" && first.role === "tone-symbol") {
       let end = index;
-      while (end + 1 < tokens.length && tokens[end + 1]!.kind === "structural" && tokens[end + 1]!.role === "tone-symbol") end += 1;
+      while (end + 1 < tokens.length) {
+        const next = tokens[end + 1]!;
+        if (next.kind !== "structural" || next.role !== "tone-symbol") break;
+        end += 1;
+      }
       if (end > index) {
         const members = Array.from({ length: end - index + 1 }, (_, offset) => tokenNode(tokens, index + offset));
         children.push({

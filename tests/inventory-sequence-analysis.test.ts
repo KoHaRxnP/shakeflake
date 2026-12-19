@@ -354,4 +354,30 @@ describe("inventory sequence analysis", () => {
     expect(signed.signature.keyId).toBe("test-key-1");
   });
 
+  it("creates an independent verification report with explicit key trust", async () => {
+    const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const runtime = { analyzerVersion: "0.1.0", coreVersion: "0.1.0", dataVersion: "0.1.0" };
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), { parserVersion: "0.1.0", runtime });
+    const { createArtifactVerificationReport } = await import("../packages/analyzer/src/verification-report.js");
+    const report = await createArtifactVerificationReport(artifact, context, {
+      parserVersion: "0.1.0", runtime, verifierVersion: "0.1.0",
+      verifiedAt: "2026-12-19T00:00:00.000Z",
+      signature: { cryptographicStatus: "valid", keyId: "fixture-key", keyTrust: "unknown" }
+    });
+    expect(report.overallStatus).toBe("partially-verified");
+    expect(report.signature.keyTrust).toBe("unknown");
+    expect(Object.isFrozen(report)).toBe(true);
+    const trusted = await createArtifactVerificationReport(artifact, context, {
+      parserVersion: "0.1.0", runtime, verifierVersion: "0.1.0",
+      signature: { cryptographicStatus: "valid", keyId: "fixture-key", keyTrust: "trusted" }
+    });
+    expect(trusted.overallStatus).toBe("verified");
+    const revoked = await createArtifactVerificationReport(artifact, context, {
+      parserVersion: "0.1.0", runtime, verifierVersion: "0.1.0",
+      signature: { cryptographicStatus: "valid", keyId: "fixture-key", keyTrust: "revoked" }
+    });
+    expect(revoked.overallStatus).toBe("failed");
+  });
+
 });

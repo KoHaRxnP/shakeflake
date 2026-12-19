@@ -372,7 +372,10 @@ export async function verifyAnalysisArtifact(
   if (unsupportedOptions.length > 0) {
     return {
       status: "incompatible",
-      differences: Object.freeze(unsupportedOptions.map(key => `parser.options.${key}`))
+      differences: Object.freeze([
+        ...differences,
+        ...unsupportedOptions.map(key => `parser.options.${key}`)
+      ])
     };
   }
   const parsed = parse(artifact.record.input.source, {

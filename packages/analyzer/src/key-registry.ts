@@ -2,9 +2,11 @@ import type { SignedArtifactVerificationReport } from "./verification-report-sig
 import { verifySignedArtifactVerificationReport } from "./verification-report-signature.js";
 
 export type RegistryKeyTrust = "trusted" | "unknown" | "untrusted" | "revoked";
+export type VerificationKeyPurpose = "analysis-artifact-signing" | "verification-report-signing";
 export interface VerificationKeyRecordInput {
   readonly keyId: string;
   readonly publicKey: CryptoKey;
+  readonly purposes: readonly VerificationKeyPurpose[];
   readonly trust: RegistryKeyTrust;
   readonly validFrom?: string;
   readonly validUntil?: string;
@@ -21,6 +23,7 @@ export interface VerificationKeyRecord {
   readonly revokedAt: string | null;
   readonly trustBeforeRevocation: "trusted" | "unknown" | "untrusted" | null;
   readonly revocationReason: string | null;
+  readonly purposes: readonly VerificationKeyPurpose[];
 }
 export interface KeyRegistryEvent {
   readonly type: "key-rotated" | "key-revoked";
@@ -54,7 +57,7 @@ export type RegistrySignatureVerification =
   | { readonly status: "valid"; readonly keyId: string; readonly report: import("./verification-report.js").ArtifactVerificationReport; readonly trust: KeyTrustEvaluation }
   | { readonly status: "invalid"; readonly keyId: string; readonly trust: KeyTrustEvaluation }
   | { readonly status: "unknown-key"; readonly keyId: string }
-  | { readonly status: "untrusted-key" | "revoked-key" | "outside-validity" | "trust-unknown"; readonly keyId: string; readonly trust: KeyTrustEvaluation };
+  | { readonly status: "untrusted-key" | "revoked-key" | "outside-validity" | "trust-unknown" | "wrong-purpose"; readonly keyId: string; readonly trust: KeyTrustEvaluation };
 
 function timestamp(value: string, label: string): string {
   if (!Number.isFinite(Date.parse(value)) || !/^\d{4}-\d{2}-\d{2}T/.test(value)) {
@@ -78,6 +81,12 @@ export function createVerificationKeyRegistry(
     if (records.has(input.keyId)) throw new Error(`Duplicate verification key ID: ${input.keyId}`);
     if (!["trusted", "unknown", "untrusted", "revoked"].includes(input.trust)) throw new TypeError("Invalid key trust state.");
     validatePublicKey(input.publicKey);
+    const allowedPurposes = new Set<VerificationKeyPurpose>(["analysis-artifact-signing", "verification-report-signing"]);
+    if (!Array.isArray(input.purposes) || input.purposes.length === 0 ||
+        input.purposes.some(purpose => !allowedPurposes.has(purpose)) ||
+        new Set(input.purposes).size !== input.purposes.length) {
+      throw new TypeError("Each verification key must declare one or more unique supported purposes.");
+    }
     const validFrom = input.validFrom ? timestamp(input.validFrom, "validFrom") : null;
     const validUntil = input.validUntil ? timestamp(input.validUntil, "validUntil") : null;
     const revokedAt = input.revokedAt ? timestamp(input.revokedAt, "revokedAt") : null;
@@ -86,7 +95,7 @@ export function createVerificationKeyRegistry(
     if (input.revokedAt && input.trust !== "revoked") throw new TypeError("revokedAt requires trust='revoked'.");
     if (input.trustBeforeRevocation && input.trust !== "revoked") throw new TypeError("trustBeforeRevocation is only valid for revoked keys.");
     records.set(input.keyId, Object.freeze({
-      keyId: input.keyId, publicKey: input.publicKey, trust: input.trust,
+      keyId: input.keyId, publicKey: input.publicKey, purposes: Object.freeze([...input.purposes]), trust: input.trust,
       validFrom, validUntil, revokedAt,
       trustBeforeRevocation: input.trustBeforeRevocation ?? null,
       revocationReason: input.revocationReason?.trim() || null
@@ -143,6 +152,7 @@ export async function verifySignedArtifactVerificationReportWithRegistry(
   if (typeof keyId !== "string") throw new TypeError("Signed report must include a key ID.");
   const record = registry.get(keyId);
   if (!record) return { status: "unknown-key", keyId };
+  if (!record.purposes.includes("verification-report-signing")) return { status: "wrong-purpose", keyId };
   const trust = evaluateVerificationKeyTrust(record, policy);
   const cryptographic = await verifySignedArtifactVerificationReport(signed, record.publicKey);
   if (cryptographic.status === "invalid") return { status: "invalid", keyId, trust };
@@ -158,6 +168,7 @@ interface PersistedVerificationKeyRecord {
   readonly keyId: string;
   readonly algorithm: "ECDSA-P256";
   readonly publicKeySpki: string;
+  readonly purposes: readonly VerificationKeyPurpose[];
   readonly trust: RegistryKeyTrust;
   readonly validFrom: string | null;
   readonly validUntil: string | null;
@@ -187,7 +198,7 @@ function canonicalRegistryPayload(records: readonly PersistedVerificationKeyReco
   const canonicalRecords = [...records]
     .sort((a, b) => a.keyId < b.keyId ? -1 : a.keyId > b.keyId ? 1 : 0)
     .map(item => ({
-      keyId: item.keyId, algorithm: item.algorithm, publicKeySpki: item.publicKeySpki,
+      keyId: item.keyId, algorithm: item.algorithm, publicKeySpki: item.publicKeySpki, purposes: [...item.purposes].sort(),
       trust: item.trust, validFrom: item.validFrom, validUntil: item.validUntil,
       revokedAt: item.revokedAt, trustBeforeRevocation: item.trustBeforeRevocation,
       revocationReason: item.revocationReason
@@ -214,7 +225,7 @@ export async function serializeVerificationKeyRegistry(registry: VerificationKey
       throw new TypeError(`Public key '${record.keyId}' is not exportable; registry persistence requires an exportable public key.`);
     }
     records.push(Object.freeze({
-      keyId: record.keyId, algorithm: "ECDSA-P256",
+      keyId: record.keyId, algorithm: "ECDSA-P256", purposes: record.purposes,
       publicKeySpki: base64UrlEncode(new Uint8Array(spki)),
       trust: record.trust, validFrom: record.validFrom, validUntil: record.validUntil,
       revokedAt: record.revokedAt, trustBeforeRevocation: record.trustBeforeRevocation,
@@ -251,11 +262,13 @@ export async function deserializeVerificationKeyRegistry(serialized: string): Pr
   const persisted = envelope.records as PersistedVerificationKeyRecord[];
   const ids = new Set<string>();
   for (const item of persisted) {
-    const expectedKeys = ["algorithm", "keyId", "publicKeySpki", "trust", "validFrom", "validUntil", "revokedAt", "trustBeforeRevocation", "revocationReason"];
+    const expectedKeys = ["algorithm", "keyId", "publicKeySpki", "purposes", "trust", "validFrom", "validUntil", "revokedAt", "trustBeforeRevocation", "revocationReason"];
     if (!item || typeof item !== "object" || Object.keys(item).sort().join(",") !== expectedKeys.sort().join(",") ||
         item.algorithm !== "ECDSA-P256" ||
         typeof item.keyId !== "string" || !item.keyId.trim() || ids.has(item.keyId) ||
         typeof item.publicKeySpki !== "string" || !item.publicKeySpki ||
+        !Array.isArray(item.purposes) || item.purposes.length === 0 ||
+        item.purposes.some(p => !["analysis-artifact-signing", "verification-report-signing"].includes(p)) || new Set(item.purposes).size !== item.purposes.length ||
         !["trusted", "unknown", "untrusted", "revoked"].includes(item.trust) ||
         ![null, "trusted", "unknown", "untrusted"].includes(item.trustBeforeRevocation) ||
         ![null, "string"].includes(item.validFrom === null ? null : typeof item.validFrom) ||
@@ -287,7 +300,7 @@ export async function deserializeVerificationKeyRegistry(serialized: string): Pr
       { name: "ECDSA", namedCurve: "P-256" }, true, ["verify"]
     );
     inputs.push({
-      keyId: item.keyId, publicKey, trust: item.trust,
+      keyId: item.keyId, publicKey, purposes: item.purposes, trust: item.trust,
       ...(item.validFrom ? { validFrom: item.validFrom } : {}),
       ...(item.validUntil ? { validUntil: item.validUntil } : {}),
       ...(item.revokedAt ? { revokedAt: item.revokedAt } : {}),
@@ -311,10 +324,14 @@ export function rotateVerificationKey(
     throw new Error("Replacement key ID must be new and unique.");
   }
   const rotatedAt = timestamp(options.rotatedAt, "rotatedAt");
+  if (old.purposes.length !== replacement.purposes.length ||
+      old.purposes.some(purpose => !replacement.purposes.includes(purpose))) {
+    throw new TypeError("Replacement key must preserve the old key purpose set; privilege changes require a separate explicit migration.");
+  }
   const retained: VerificationKeyRecordInput[] = registry.list()
     .filter(record => record.keyId !== oldKeyId)
     .map(record => ({
-      keyId: record.keyId, publicKey: record.publicKey, trust: record.trust,
+      keyId: record.keyId, publicKey: record.publicKey, purposes: record.purposes, trust: record.trust,
       ...(record.validFrom ? { validFrom: record.validFrom } : {}),
       ...(record.validUntil ? { validUntil: record.validUntil } : {}),
       ...(record.revokedAt ? { revokedAt: record.revokedAt } : {}),

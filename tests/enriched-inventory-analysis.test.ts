@@ -33,6 +33,31 @@ describe("enriched inventory analysis", () => {
     });
   });
 
+  it("keeps provenance categories separate and reports unresolved source IDs", () => {
+    const mark = {
+      id: "fixture.provenance", sequence: "x", system: "ipa" as const,
+      kind: "diacritic" as const, codePoints: [0x78],
+      provenance: { sourceIds: ["ipa-chart", "missing-source"], status: "unverified" as const }
+    };
+    const inventory = createInventoryDatabase({ entries: [mark], sources: SOURCES });
+    const interpretation = {
+      id: "fixture.interpretation", inventoryEntryId: mark.id,
+      targetScope: "unspecified" as const, operation: "other" as const,
+      meaning: "Synthetic test annotation.",
+      provenance: { sourceIds: ["unicode-ucd"], status: "unverified" as const }
+    };
+    const diacritics = createDiacriticDatabase({ interpretations: [interpretation], inventory, sources: SOURCES });
+    const [match] = resolveInventoryMatchesEnriched(parse("x"), inventory, {
+      diacriticDatabase: diacritics, sources: SOURCES
+    });
+    expect(match?.candidates[0]?.provenanceResolution).toBe("incomplete");
+    expect(match?.candidates[0]?.provenanceEvidence.map(item => item.category)).toEqual([
+      "inventory", "diacritic-interpretation"
+    ]);
+    expect(match?.candidates[0]?.provenanceEvidence[0]?.unresolvedSourceIds).toEqual(["missing-source"]);
+    expect(match?.candidates[0]?.provenanceEvidence[1]?.sources[0]?.id).toBe("unicode-ucd");
+  });
+
   it("distinguishes a missing Unicode database from missing record data", () => {
     const p = INITIAL_INVENTORY.find(entry => entry.sequence === "p")!;
     const noUnicode = createInventoryDatabase({ entries: [p], sources: SOURCES });

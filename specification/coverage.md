@@ -33,3 +33,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Reusable analysis context | Initial implementation | A context facade reuses constructed inventory/annotation databases and exposes basic, detailed, and enriched resolution methods with explicit per-call system-filter overrides. It does not independently validate or rebuild supplied databases. |
+
+
+| Analysis dependency consistency | Initial implementation | Phonetic and diacritic databases expose their bound inventory instance and captured source registry. Analysis-context construction rejects mismatched inventory instances and conflicting/missing source metadata when a context registry is supplied. Semantic equivalence across separately constructed databases is not inferred. |

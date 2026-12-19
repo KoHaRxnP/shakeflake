@@ -506,7 +506,7 @@ describe("inventory sequence analysis", () => {
       { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
     ) as CryptoKeyPair;
     const record = {
-      keyId: "registry-key", publicKey: keys.publicKey, trust: "trusted" as const,
+      keyId: "registry-key", publicKey: keys.publicKey, purposes: ["verification-report-signing"] as const, trust: "trusted" as const,
       validFrom: "2026-01-01T00:00:00.000Z", validUntil: "2027-01-01T00:00:00.000Z"
     };
     const registry = createVerificationKeyRegistry([record]);
@@ -541,7 +541,7 @@ describe("inventory sequence analysis", () => {
       .toBe("unknown-key");
 
     const revoked = createVerificationKeyRegistry([{
-      keyId: "registry-key", publicKey: keys.publicKey, trust: "revoked",
+      keyId: "registry-key", publicKey: keys.publicKey, purposes: ["verification-report-signing"], trust: "revoked",
       revokedAt: "2026-12-20T00:00:00.000Z", trustBeforeRevocation: "trusted"
     }]);
     expect((await verifySignedArtifactVerificationReportWithRegistry(signed, revoked, {
@@ -565,7 +565,7 @@ describe("inventory sequence analysis", () => {
       { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
     ) as CryptoKeyPair;
     const registry = createVerificationKeyRegistry([{
-      keyId: "old-key", publicKey: first.publicKey, trust: "trusted",
+      keyId: "old-key", publicKey: first.publicKey, purposes: ["verification-report-signing"], trust: "trusted",
       validFrom: "2026-01-01T00:00:00.000Z"
     }]);
     const serialized = await serializeVerificationKeyRegistry(registry);
@@ -578,7 +578,7 @@ describe("inventory sequence analysis", () => {
     await expect(deserializeVerificationKeyRegistry(JSON.stringify(tampered))).rejects.toThrow(/integrity/);
 
     const rotated = rotateVerificationKey(registry, "old-key", {
-      keyId: "new-key", publicKey: second.publicKey, trust: "trusted",
+      keyId: "new-key", publicKey: second.publicKey, purposes: ["verification-report-signing"], trust: "trusted",
       validFrom: "2026-12-19T00:00:00.000Z"
     }, { rotatedAt: "2026-12-19T12:00:00.000Z", reason: "Scheduled rotation" });
     expect(rotated.get("old-key")?.trust).toBe("revoked");
@@ -593,7 +593,7 @@ describe("inventory sequence analysis", () => {
     expect(restoredRotation.history()).toEqual(rotated.history());
     expect(registry.get("old-key")?.trust).toBe("trusted");
     expect(() => rotateVerificationKey(registry, "missing", {
-      keyId: "next", publicKey: second.publicKey, trust: "trusted"
+      keyId: "next", publicKey: second.publicKey, purposes: ["verification-report-signing"], trust: "trusted"
     }, { rotatedAt: "2026-12-19T12:00:00.000Z" })).toThrow(/unknown key/);
   });
 

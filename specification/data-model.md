@@ -27,7 +27,7 @@ A Unicode combining mark is not automatically an IPA diacritic. Unicode properti
 
 ## Inventory indexes
 
-`createInventoryDatabase()` builds exact-sequence, code-point, stable-ID, and system indexes over explicitly curated entries. Unicode joins remain literal metadata joins.
+`createInventoryDatabase()` builds exact-sequence, code-point, stable-ID, and system indexes over explicitly curated entries. `resolveSequence()` performs a case-sensitive, normalization-free literal lookup and reports `unmatched`, `resolved`, or `ambiguous`; optional system filtering narrows candidates without changing their underlying membership. A multi-code-point sequence is resolved only when that exact sequence is explicitly present in the inventory. It does not concatenate parser tokens, apply longest-match rules, or infer IPA/extIPA membership. Unicode joins remain literal metadata joins.
 
 ## Phonetic annotations
 

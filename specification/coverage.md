@@ -12,7 +12,8 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | Structural tokenization | Initial implementation | One segment token per non-combining base scalar; following combining marks stay attached. Tie-bar, length-mark, tone-symbol, and stress-mark tokens are lexical only. |
 | Structural relations and groups | Initial implementation | Adjacent tie-bar relations and contiguous tone-symbol runs; no phonological interpretation. |
 | Parser diagnostics | Initial implementation | Source-located warnings for dangling tie bars and unmatched outer delimiters; not a complete grammar validator. |
-| Syntax tree | Initial implementation | Groups tie-bar chains and tone-symbol runs; tokens and nodes retain half-open UTF-16 source spans and raw source. |\n| AST validation | Initial implementation | Checks exact token coverage, group shape, member references, and source-span consistency. |
+| Syntax tree | Initial implementation | Groups tie-bar chains and tone-symbol runs; tokens and nodes retain half-open UTF-16 source spans and raw source. |
+| AST validation | Initial implementation | Checks exact token coverage, group shape, member references, and source-span consistency. |
 | IPA inventory | Seed only; indexed | Not complete; current entries are explicitly unverified. |
 | IPA diacritics | Semantic schema initial implementation | Source-backed interpretation records; no authoritative data populated. |
 | extIPA inventory | Not implemented | Requires authoritative extIPA source review. |

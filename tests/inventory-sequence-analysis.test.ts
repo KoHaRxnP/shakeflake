@@ -428,7 +428,6 @@ describe("inventory sequence analysis", () => {
     const runtime = { analyzerVersion: "0.1.0", coreVersion: "0.1.0", dataVersion: "0.1.0" };
     const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), { parserVersion: "0.1.0", runtime });
     const { createArtifactVerificationReport } = await import("../packages/analyzer/src/verification-report.js");
-    const { createArtifactVerificationReport } = await import("../packages/analyzer/src/verification-report.js");
     const report = await createArtifactVerificationReport(artifact, context, {
       parserVersion: "0.1.0", runtime, verifierVersion: "0.1.0",
       verifiedAt: "2026-12-19T00:00:00.000Z",
@@ -450,6 +449,7 @@ describe("inventory sequence analysis", () => {
   });
 
   it("round-trips verification reports and rejects modified or malformed envelopes", async () => {
+    const { createArtifactVerificationReport } = await import("../packages/analyzer/src/verification-report.js");
     const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
     const context = createAnalysisContext({ inventory: database, sources: SOURCES });
     const runtime = { analyzerVersion: "0.1.0", coreVersion: "0.1.0", dataVersion: "0.1.0" };

@@ -14,6 +14,10 @@ export interface DiacriticDatabaseInput {
 
 export interface DiacriticDatabase {
   readonly interpretationCount: number;
+  /** Exact inventory database instance used to validate interpretation links. */
+  readonly inventory: InventoryDatabase;
+  /** Immutable snapshot of the source registry used during construction. */
+  readonly sources: readonly DataSource[];
   getById(id: string): DiacriticInterpretation | null;
   findByInventoryEntry(entryId: string): readonly DiacriticInterpretation[];
 }
@@ -77,6 +81,8 @@ export function createDiacriticDatabase(input: DiacriticDatabaseInput): Diacriti
   ));
   return Object.freeze({
     interpretationCount: byId.size,
+    inventory: input.inventory,
+    sources: Object.freeze([...input.sources]),
     getById: (id: string) => byId.get(id) ?? null,
     findByInventoryEntry: (entryId: string) => entryIndex.get(entryId) ?? []
   });

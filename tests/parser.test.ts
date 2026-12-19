@@ -17,6 +17,18 @@ describe("parser", () => {
     });
   });
 
+  it("keeps consecutive combining marks as separate ordered diacritics", () => {
+    const expression = parse("ḁ̃");
+    expect(expression.tokens[0]).toMatchObject({
+      kind: "segment",
+      base: "a",
+      diacritics: [
+        { text: "̥", codePoints: [0x0325] },
+        { text: "̃", codePoints: [0x0303] }
+      ]
+    });
+  });
+
   it("preserves unfamiliar symbols rather than discarding them", () => {
     const expression = parse("[ʘ]");
     expect(expression.tokens.some((token) => token.kind === "segment" && token.raw === "ʘ")).toBe(true);

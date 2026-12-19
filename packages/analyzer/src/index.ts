@@ -335,7 +335,7 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
     systems === undefined ? defaultSystems ?? undefined : systems;
   const unicodeDatabase = input.inventory.unicodeDatabase;
   const baseManifest = {
-    schemaVersion: 1,
+    schemaVersion: 1 as const,
     identityCoverage: input.inventory.dataset &&
       (!input.phoneticDatabase || input.phoneticDatabase.dataset) &&
       (!input.diacriticDatabase || input.diacriticDatabase.dataset) &&

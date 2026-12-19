@@ -440,7 +440,7 @@ export function revokeVerificationKey(
         trust: "revoked" as const,
         ...(record.validFrom ? { validFrom: record.validFrom } : {}),
         ...(record.validUntil ? { validUntil: record.validUntil } : {}),
-        revokedAt, trustBeforeRevocation: record.trust, revocationReason: reason
+        revokedAt, trustBeforeRevocation: current.trust, revocationReason: reason
       }
     : {
         keyId: record.keyId, publicKey: record.publicKey, purposes: record.purposes, trust: record.trust,

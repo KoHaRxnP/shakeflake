@@ -82,12 +82,7 @@ export async function serializeArtifactVerificationReport(report: ArtifactVerifi
     payload,
     integrity
   };
-  return JSON.stringify({
-    format: envelope.format,
-    formatVersion: envelope.formatVersion,
-    payload: JSON.parse(JSON.stringify(payload)),
-    integrity
-  }, Object.keys(envelope).sort());
+  return canonicalizeDatasetContent(envelope);
 }
 
 /** Validate the versioned envelope, its report schema, and its semantic digest. */

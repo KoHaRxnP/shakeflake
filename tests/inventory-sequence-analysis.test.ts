@@ -642,4 +642,52 @@ describe("inventory sequence analysis", () => {
   });
 
 
+  it("revokes a key immutably, records lifecycle history, and persists the revocation", async () => {
+    const {
+      createVerificationKeyRegistry, revokeVerificationKey,
+      serializeVerificationKeyRegistry, deserializeVerificationKeyRegistry,
+      verifyVerificationKeyRegistryHistory, rotateVerificationKey
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const keys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const original = createVerificationKeyRegistry([{
+      keyId: "revoke-me", publicKey: keys.publicKey,
+      purposes: ["verification-report-signing", "analysis-artifact-signing"],
+      trust: "trusted", validFrom: "2026-01-01T00:00:00.000Z"
+    }]);
+    const revoked = revokeVerificationKey(original, "revoke-me", {
+      revokedAt: "2026-12-19T12:00:00.000Z", reason: "Compromised key"
+    });
+    expect(original.get("revoke-me")?.trust).toBe("trusted");
+    expect(revoked.get("revoke-me")).toMatchObject({
+      trust: "revoked", revokedAt: "2026-12-19T12:00:00.000Z",
+      trustBeforeRevocation: "trusted", revocationReason: "Compromised key",
+      purposes: ["verification-report-signing", "analysis-artifact-signing"]
+    });
+    expect(revoked.get("revoke-me")?.publicKey).toBe(keys.publicKey);
+    expect(revoked.history()).toEqual([{
+      type: "key-revoked", keyId: "revoke-me", replacementKeyId: null,
+      occurredAt: "2026-12-19T12:00:00.000Z", reason: "Compromised key"
+    }]);
+    expect(verifyVerificationKeyRegistryHistory(revoked)).toMatchObject({
+      status: "valid", eventCount: 1, issues: []
+    });
+    expect(() => revokeVerificationKey(revoked, "revoke-me", {
+      revokedAt: "2026-12-19T13:00:00.000Z"
+    })).toThrow(/already revoked/);
+    expect(() => revokeVerificationKey(original, "missing", {
+      revokedAt: "2026-12-19T13:00:00.000Z"
+    })).toThrow(/unknown key/);
+    expect(() => rotateVerificationKey(revoked, "revoke-me", {
+      keyId: "replacement", publicKey: keys.publicKey,
+      purposes: ["verification-report-signing", "analysis-artifact-signing"], trust: "trusted"
+    }, { rotatedAt: "2026-12-19T13:00:00.000Z" })).toThrow(/already revoked/);
+    const restored = await deserializeVerificationKeyRegistry(await serializeVerificationKeyRegistry(revoked));
+    expect(restored.history()).toEqual(revoked.history());
+    expect(restored.get("revoke-me")?.trust).toBe("revoked");
+    expect(verifyVerificationKeyRegistryHistory(restored).status).toBe("valid");
+  });
+
+
 });

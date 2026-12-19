@@ -133,7 +133,7 @@ function validateSyntaxTree(expression: PhoneticExpression, issues: ValidationIs
       const validShape = indexes.length >= 3 && indexes.length % 2 === 1 &&
         indexes.every((value, offset) => {
           const token = expression.tokens[value]!;
-          return offset % 2 === 0 ? token.kind === "segment" :
+          return offset % 2 === 0 ? token.kind === "lexical-atom" :
             token.kind === "structural" && token.role === "tie-bar";
         });
       if (!validShape) {
@@ -194,7 +194,7 @@ export function validate(expression: PhoneticExpression): ValidationResult {
   validateSyntaxTree(expression, issues);
 
   expression.tokens.forEach((token, tokenIndex) => {
-    if (token.kind !== "segment") return;
+    if (token.kind !== "lexical-atom") return;
     const known = INITIAL_INVENTORY.some((entry) => entry.sequence === token.raw);
     if (!known) {
       issues.push({

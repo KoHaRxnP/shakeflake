@@ -243,6 +243,56 @@ export function resolveInventoryMatchesEnriched(
 }
 
 
+export interface AnalysisRecordMetadata {
+  /** Exact parser package version used to produce the supplied expression. */
+  readonly parserVersion: string;
+  /** Caller-supplied parse options; include every non-default option used. */
+  readonly parseOptions?: Readonly<Record<string, string | number | boolean | null>>;
+}
+
+export interface ReproducibleAnalysisRecord {
+  readonly schemaVersion: 1;
+  readonly input: { readonly source: string; readonly sha256: string };
+  readonly parser: {
+    readonly version: string;
+    readonly notation: PhoneticExpression["notation"];
+    readonly options: Readonly<Record<string, string | number | boolean | null>>;
+  };
+  readonly datasets: AnalysisContextManifest;
+}
+
+/**
+ * Captures the exact source, caller-declared parser version/options, and the
+ * content-fingerprinted dataset manifest. This records execution inputs; it
+ * does not serialize analysis outputs or guarantee runtime equivalence.
+ */
+export async function createAnalysisRecord(
+  context: AnalysisContext,
+  expression: PhoneticExpression,
+  metadata: AnalysisRecordMetadata
+): Promise<ReproducibleAnalysisRecord> {
+  if (!metadata.parserVersion.trim()) throw new TypeError("Parser version must be non-empty.");
+  const options = Object.freeze({ ...(metadata.parseOptions ?? {}) });
+  for (const [key, value] of Object.entries(options)) {
+    if (!key.trim() || (value !== null && !["string", "number", "boolean"].includes(typeof value)) ||
+        (typeof value === "number" && !Number.isFinite(value))) {
+      throw new TypeError(`Invalid parse option value for "${key}".`);
+    }
+  }
+  const [inputFingerprint, datasets] = await Promise.all([
+    import("@shakeflake/data").then(({ fingerprintDatasetContent }) =>
+      fingerprintDatasetContent({ source: expression.source, notation: expression.notation, options })
+    ),
+    context.createReproducibilityManifest()
+  ]);
+  return Object.freeze({
+    schemaVersion: 1,
+    input: Object.freeze({ source: expression.source, sha256: inputFingerprint }),
+    parser: Object.freeze({ version: metadata.parserVersion, notation: expression.notation, options }),
+    datasets
+  });
+}
+
 export interface AnalysisContextInput {
   readonly inventory: InventoryDatabase;
   readonly phoneticDatabase?: import("@shakeflake/data").PhoneticAnnotationDatabase;

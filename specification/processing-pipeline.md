@@ -53,3 +53,8 @@ Each reusable analysis context exposes a frozen, versioned manifest describing t
 ## Reproducible analysis input records
 
 The analyzer exports `createAnalysisRecord(context, expression, metadata)`. Callers provide the exact parser package version and the parse options used to produce the expression. The record captures the original source text, a SHA-256 digest over source/notation/options, and a fingerprint-bearing dataset manifest. Parse options are caller-declared because the expression model does not currently retain the complete parser invocation. The record describes inputs and dataset state; it does not store analysis outputs, runtime/library environment, or guarantee bit-for-bit replay.
+
+
+## Versioned analysis artifacts
+
+The analyzer exports `createAnalysisArtifact(context, expression, metadata)`. It combines a reproducibility input record with the enriched inventory matches, parser diagnostics, and token count. All ambiguous inventory candidates are retained; the artifact does not choose a preferred interpretation. The artifact is a versioned in-memory snapshot, not yet a persistence format or a guarantee of replay: runtime details, dependency lock state, analysis implementation version, and a stable cross-version serialization contract remain future work.

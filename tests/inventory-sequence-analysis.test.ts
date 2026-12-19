@@ -448,4 +448,29 @@ describe("inventory sequence analysis", () => {
     expect(revoked.overallStatus).toBe("failed");
   });
 
+  it("round-trips verification reports and rejects modified or malformed envelopes", async () => {
+    const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const runtime = { analyzerVersion: "0.1.0", coreVersion: "0.1.0", dataVersion: "0.1.0" };
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), { parserVersion: "0.1.0", runtime });
+    const report = await createArtifactVerificationReport(artifact, context, {
+      parserVersion: "0.1.0", runtime, verifierVersion: "0.1.0",
+      verifiedAt: "2026-12-19T00:00:00.000Z"
+    });
+    const serialized = await serializeArtifactVerificationReport(report);
+    const restored = await deserializeArtifactVerificationReport(serialized);
+    expect(restored).toEqual(report);
+    expect(Object.isFrozen(restored)).toBe(true);
+    expect(Object.isFrozen(restored.sourceEvidence.sourceIntegrity)).toBe(true);
+    expect(await serializeArtifactVerificationReport(restored)).toBe(serialized);
+    await expect(deserializeArtifactVerificationReport("{")).rejects.toThrow(/valid JSON/);
+    const envelope = JSON.parse(serialized) as Record<string, unknown>;
+    await expect(deserializeArtifactVerificationReport(JSON.stringify({ ...envelope, formatVersion: 2 })))
+      .rejects.toThrow(/Unsupported/);
+    const changed = structuredClone(envelope) as { payload: { verifierVersion: string } };
+    changed.payload.verifierVersion = "tampered";
+    await expect(deserializeArtifactVerificationReport(JSON.stringify(changed)))
+      .rejects.toThrow(/integrity check/);
+  });
+
 });

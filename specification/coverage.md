@@ -42,3 +42,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Reproducible analysis input record | Initial implementation | Captures exact source text, notation, caller-declared parser version/options, input SHA-256, and fingerprint-bearing dataset manifest. Parser options and version must be supplied by the caller; analysis outputs and runtime environment are not yet captured. |
+
+
+| Versioned analysis artifact | Initial implementation | Combines reproducibility inputs with enriched inventory matches, parser diagnostics, and token count. Preserves ambiguous candidates. Persistence, stable serialization, runtime capture, and replay guarantees are not implemented. |

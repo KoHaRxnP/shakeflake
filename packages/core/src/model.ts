@@ -22,13 +22,16 @@ export type Diacritic = {
  * Unicode combining marks. This is not a claim about phonological segment
  * boundaries or about the phonetic meaning of attached marks.
  */
-export interface PhoneticSegment {
-  readonly kind: "segment";
+export interface LexicalAtom {
+  readonly kind: "lexical-atom";
   readonly base: string;
   readonly diacritics: readonly Diacritic[];
   readonly raw: string;
   readonly span: SourceSpan;
 }
+
+/** @deprecated Use LexicalAtom; this token does not assert phonetic segmentation. */
+export type PhoneticSegment = LexicalAtom;
 
 export interface BoundaryToken {
   readonly kind: "boundary";
@@ -107,7 +110,7 @@ export interface PhoneticSyntaxTree {
   readonly span: SourceSpan;
 }
 
-export type PhoneticToken = PhoneticSegment | BoundaryToken | StructuralToken | UnknownToken;
+export type PhoneticToken = LexicalAtom | BoundaryToken | StructuralToken | UnknownToken;
 
 export interface PhoneticExpression {
   readonly notation: "ipa" | "extipa" | "unknown";

@@ -184,10 +184,19 @@ function base64UrlDecode(value: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 function canonicalRegistryPayload(records: readonly PersistedVerificationKeyRecord[], history: readonly KeyRegistryEvent[]): string {
-  return JSON.stringify({
-    records: [...records].sort((a, b) => a.keyId < b.keyId ? -1 : a.keyId > b.keyId ? 1 : 0),
-    history
-  });
+  const canonicalRecords = [...records]
+    .sort((a, b) => a.keyId < b.keyId ? -1 : a.keyId > b.keyId ? 1 : 0)
+    .map(item => ({
+      keyId: item.keyId, algorithm: item.algorithm, publicKeySpki: item.publicKeySpki,
+      trust: item.trust, validFrom: item.validFrom, validUntil: item.validUntil,
+      revokedAt: item.revokedAt, trustBeforeRevocation: item.trustBeforeRevocation,
+      revocationReason: item.revocationReason
+    }));
+  const canonicalHistory = history.map(event => ({
+    type: event.type, keyId: event.keyId, replacementKeyId: event.replacementKeyId,
+    occurredAt: event.occurredAt, reason: event.reason
+  }));
+  return JSON.stringify({ records: canonicalRecords, history: canonicalHistory });
 }
 async function digestText(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));

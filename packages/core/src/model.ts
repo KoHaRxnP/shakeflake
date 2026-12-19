@@ -6,11 +6,8 @@ export type Diacritic = {
 
 export interface PhoneticSegment {
   readonly kind: "segment";
-  /** Base/grapheme text as it appeared in the source. */
   readonly base: string;
-  /** Attached marks, retained in source order. */
   readonly diacritics: readonly Diacritic[];
-  /** Exact source slice for lossless serialization. */
   readonly raw: string;
 }
 
@@ -35,7 +32,6 @@ export interface UnknownToken {
   readonly raw: string;
 }
 
-/** A relationship inferred only from explicit notation syntax. */
 export interface PhoneticRelation {
   readonly kind: "tie-bar-connects";
   readonly leftTokenIndex: number;
@@ -44,11 +40,44 @@ export interface PhoneticRelation {
   readonly raw: string;
 }
 
-/** A lexical run, not a phonological contour interpretation. */
 export interface PhoneticGroup {
   readonly kind: "tone-symbol-run";
   readonly startTokenIndex: number;
   readonly endTokenIndex: number;
+  readonly raw: string;
+}
+
+export interface TokenSyntaxNode {
+  readonly kind: "token";
+  readonly tokenIndex: number;
+  readonly raw: string;
+}
+
+export interface TieBarClusterSyntaxNode {
+  readonly kind: "tie-bar-cluster";
+  readonly startTokenIndex: number;
+  readonly endTokenIndex: number;
+  readonly members: readonly TokenSyntaxNode[];
+  readonly raw: string;
+}
+
+export interface ToneSymbolRunSyntaxNode {
+  readonly kind: "tone-symbol-run";
+  readonly startTokenIndex: number;
+  readonly endTokenIndex: number;
+  readonly members: readonly TokenSyntaxNode[];
+  readonly raw: string;
+}
+
+export type PhoneticSyntaxChild =
+  | TokenSyntaxNode
+  | TieBarClusterSyntaxNode
+  | ToneSymbolRunSyntaxNode;
+
+export interface PhoneticSyntaxTree {
+  readonly kind: "sequence";
+  readonly children: readonly PhoneticSyntaxChild[];
+  /** Exact body text, excluding optional outer delimiters. */
   readonly raw: string;
 }
 
@@ -58,9 +87,8 @@ export interface PhoneticExpression {
   readonly notation: "ipa" | "extipa" | "unknown";
   readonly delimiters: { readonly open: string; readonly close: string } | null;
   readonly tokens: readonly PhoneticToken[];
-  /** Explicit relations expressed by structural markers in the source. */
   readonly relations: readonly PhoneticRelation[];
-  /** Consecutive lexical symbol runs; no phonetic interpretation is implied. */
   readonly groups: readonly PhoneticGroup[];
+  readonly syntax: PhoneticSyntaxTree;
   readonly source: string;
 }

@@ -9,7 +9,7 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | Explicit Unicode normalization | Implemented | Caller selects NFC/NFD/NFKC/NFKD. |
 | Grapheme segmentation | Implemented with runtime support | Uses Intl.Segmenter; fallback is intentionally conservative. |
 | Loss-preserving source retention | Initial implementation | Serializer returns the original source. |
-| Structural tokenization | Initial implementation | One segment token per non-combining base scalar; following combining marks stay attached. Tie-bar, length-mark, tone-symbol, and stress-mark tokens are lexical only. |
+| Structural tokenization | Initial implementation | One `lexical-atom` token per non-combining base scalar; following combining marks stay attached. Tie-bar, length-mark, tone-symbol, and stress-mark tokens are lexical only. |
 | Structural relations and groups | Initial implementation | Adjacent tie-bar relations and contiguous tone-symbol runs; no phonological interpretation. |
 | Parser diagnostics | Initial implementation | Source-located warnings for dangling tie bars and unmatched outer delimiters; not a complete grammar validator. |
 | Syntax tree | Initial implementation | Groups tie-bar chains and tone-symbol runs; tokens and nodes retain half-open UTF-16 source spans and raw source. |

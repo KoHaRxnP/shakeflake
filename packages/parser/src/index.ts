@@ -135,7 +135,7 @@ function deriveSyntaxTree(tokens: readonly PhoneticToken[], raw: string, bodyOff
         children.push({
           kind: "tone-symbol-run", startTokenIndex: index, endTokenIndex: end, members,
           raw: members.map((member) => member.raw).join(""),
-          span: { start: members[0].span.start, end: members[members.length - 1].span.end }
+          span: { start: members[0]!.span.start, end: members[members.length - 1]!.span.end }
         });
         index = end + 1;
         continue;
@@ -173,7 +173,7 @@ function deriveGroups(tokens: readonly PhoneticToken[]): PhoneticGroup[] {
     start = -1;
   };
   for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
+    const token = tokens[index]!;
     if (token.kind === "structural" && token.role === "tone-symbol") {
       if (start < 0) start = index;
     } else if (start >= 0) closeGroup(index - 1);

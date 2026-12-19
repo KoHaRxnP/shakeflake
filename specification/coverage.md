@@ -5,7 +5,7 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | Area | Current state | Notes |
 |---|---|---|
 | Unicode scalar iteration | Implemented | Uses JavaScript code-point iteration. |
-| UnicodeData parsing | Initial implementation | Parses the 15 UCD fields and preserves First/Last ranges; no phonetic meaning is inferred. |
+| UnicodeData parsing | Initial implementation | Parses the 15 UCD fields and preserves First/Last ranges; exact code-point resolution distinguishes individual records, compressed range membership, and missing data. Dataset version/source/hash metadata is exposed; no phonetic meaning is inferred. |
 | Explicit Unicode normalization | Implemented | Caller selects NFC/NFD/NFKC/NFKD. |
 | Grapheme segmentation | Implemented with runtime support | Uses Intl.Segmenter; fallback is intentionally conservative. |
 | Loss-preserving source retention | Initial implementation | Serializer returns the original source. |
@@ -17,7 +17,7 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | IPA inventory | Seed only; indexed | Not complete; current entries are explicitly unverified. |
 | IPA diacritics | Semantic schema initial implementation | Source-backed interpretation records; no authoritative data populated. Enriched analysis attaches only explicit records to inventory entries classified as diacritics. |
 | extIPA inventory | Not implemented | Requires authoritative extIPA source review. |
-| Inventory indexing | Initial implementation | Exact-sequence, code-point, ID, and system indexes; explicit literal-sequence resolution reports unmatched/resolved/ambiguous candidates with optional system filtering. Analyzer scans contiguous token spans and returns all exact matches, including overlaps; it does not mutate tokens or choose a longest match. Detailed resolution attaches per-candidate inventory provenance and optional phonetic annotations without resolving ambiguity. Enriched resolution can attach literal UnicodeData records and explicitly curated diacritic interpretations. |
+| Inventory indexing | Initial implementation | Exact-sequence, code-point, ID, and system indexes; explicit literal-sequence resolution reports unmatched/resolved/ambiguous candidates with optional system filtering. Analyzer scans contiguous token spans and returns all exact matches, including overlaps; it does not mutate tokens or choose a longest match. Detailed resolution attaches per-candidate inventory provenance and optional phonetic annotations without resolving ambiguity. Enriched resolution can attach literal UnicodeData records, compressed-range membership (without fabricating records), dataset provenance metadata, and explicitly curated diacritic interpretations. |
 | Phonetic annotation schema | Initial implementation | Partial descriptions with provenance; no authoritative annotations populated. Detailed analyzer distinguishes annotation database unavailable from no annotation recorded. |
 | Diacritic application model | Initial implementation | Explicit lexical-atom-indexed attachments, reference validation, and source-order retention; no feature mutation. |
 | Diacritic composition metadata | Initial implementation | Explicit pairwise constraints with provenance; constraints are not automatically enforced. |

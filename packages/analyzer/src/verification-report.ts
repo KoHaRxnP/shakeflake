@@ -8,6 +8,14 @@ export interface ArtifactSignatureEvidence {
   /** Supplied by the caller's key policy; never inferred from signature validity. */
   readonly keyTrust: SignatureTrustState;
 }
+export interface ArtifactSourceEvidenceReport {
+  readonly artifactIntegrity: "not-checked";
+  readonly sourceIntegrity: { readonly matched: number; readonly mismatched: number; readonly notChecked: number; readonly missing: number };
+  readonly contentSupport: { readonly supported: number; readonly contradicted: number; readonly inconclusive: number; readonly notReviewed: number; readonly missing: number };
+  readonly completeness: "complete" | "partial" | "incomplete";
+  readonly status: "supported" | "conflicted" | "unknown";
+}
+
 export interface ArtifactVerificationReport {
   readonly schemaVersion: 1;
   readonly artifactFormat: "shakeflake-analysis-artifact";
@@ -15,6 +23,7 @@ export interface ArtifactVerificationReport {
   readonly verifierVersion: string;
   readonly analysis: AnalysisArtifactVerification;
   readonly signature: ArtifactSignatureEvidence;
+  readonly sourceEvidence: ArtifactSourceEvidenceReport;
   readonly overallStatus: "verified" | "partially-verified" | "failed" | "incompatible";
   readonly limitations: readonly string[];
 }
@@ -24,6 +33,42 @@ export interface CreateArtifactVerificationReportOptions {
   readonly verifierVersion: string;
   readonly verifiedAt?: string;
   readonly signature?: ArtifactSignatureEvidence;
+}
+
+function summarizeSourceEvidence(artifact: AnalysisArtifact): ArtifactSourceEvidenceReport {
+  const candidates = artifact.result.matches.flatMap(match => match.candidates);
+  let matched = 0, mismatched = 0, notChecked = 0, missingSnapshots = 0;
+  let supported = 0, contradicted = 0, inconclusive = 0, notReviewed = 0, missingReviews = 0;
+  for (const candidate of candidates) {
+    for (const sourceId of candidate.inventoryProvenance.sourceIds) {
+      const snapshots = candidate.sourceSnapshots.filter(item => item.sourceId === sourceId);
+      if (!snapshots.length) missingSnapshots++;
+      for (const item of snapshots) {
+        if (item.integrityStatus === "matched") matched++;
+        else if (item.integrityStatus === "mismatched") mismatched++;
+        else notChecked++;
+      }
+      const reviews = candidate.contentReviews.filter(item => item.sourceId === sourceId);
+      if (!reviews.length) missingReviews++;
+      for (const item of reviews) {
+        if (item.status === "supported") supported++;
+        else if (item.status === "contradicted") contradicted++;
+        else if (item.status === "inconclusive") inconclusive++;
+        else notReviewed++;
+      }
+    }
+  }
+  const missing = missingSnapshots + missingReviews;
+  const completeness = missing ? "incomplete" as const
+    : notChecked || notReviewed || inconclusive ? "partial" as const : "complete" as const;
+  const status = mismatched || contradicted ? "conflicted" as const
+    : matched === 0 || supported === 0 ? "unknown" as const : "supported" as const;
+  return Object.freeze({
+    artifactIntegrity: "not-checked" as const,
+    sourceIntegrity: Object.freeze({ matched, mismatched, notChecked, missing: missingSnapshots }),
+    contentSupport: Object.freeze({ supported, contradicted, inconclusive, notReviewed, missing: missingReviews }),
+    completeness, status
+  });
 }
 
 /**
@@ -52,19 +97,22 @@ export async function createArtifactVerificationReport(
     parserVersion: options.parserVersion,
     ...(options.runtime ? { runtime: options.runtime } : {})
   });
+  const sourceEvidence = summarizeSourceEvidence(artifact);
   const signature: ArtifactSignatureEvidence = Object.freeze(options.signature
     ? { ...options.signature }
     : { cryptographicStatus: "not-checked", keyId: null, keyTrust: "unknown" });
   const limitations = [
     "Package versions are caller-declared and are not binary build attestations.",
     "Dataset provenance claims are not independently authenticated by this report.",
-    "Signature key trust and revocation are caller-supplied policy decisions."
+    "Signature key trust and revocation are caller-supplied policy decisions.",
+    "Artifact integrity is not checked by report creation; deserializeAnalysisArtifact validates the serialized envelope digest.",
+    "Source evidence summarizes captured snapshots and reviews; it does not independently fetch sources or re-review their contents."
   ];
   const overallStatus = analysis.status === "incompatible"
     ? "incompatible" as const
-    : analysis.status === "not-reproduced" || signature.cryptographicStatus === "invalid" || signature.keyTrust === "revoked" || signature.keyTrust === "untrusted"
+    : analysis.status === "not-reproduced" || signature.cryptographicStatus === "invalid" || signature.keyTrust === "revoked" || signature.keyTrust === "untrusted" || sourceEvidence.status === "conflicted"
       ? "failed" as const
-      : analysis.status === "reproduced" && signature.cryptographicStatus === "valid" && signature.keyTrust === "trusted"
+      : analysis.status === "reproduced" && signature.cryptographicStatus === "valid" && signature.keyTrust === "trusted" && sourceEvidence.status === "supported" && sourceEvidence.completeness === "complete"
         ? "verified" as const
         : "partially-verified" as const;
   return Object.freeze({
@@ -74,6 +122,7 @@ export async function createArtifactVerificationReport(
     verifierVersion: options.verifierVersion,
     analysis,
     signature,
+    sourceEvidence,
     overallStatus,
     limitations: Object.freeze(limitations)
   });

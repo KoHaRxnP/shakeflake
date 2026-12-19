@@ -131,43 +131,48 @@ export function verifyVerificationKeyRegistryHistory(
   registry: VerificationKeyRegistry
 ): KeyRegistryHistoryVerification {
   const issues: string[] = [];
+  const history = registry.history();
   let previousTime = Number.NEGATIVE_INFINITY;
-  const rotatedKeys = new Set<string>();
-  for (let index = 0; index < registry.history().length; index++) {
-    const event = registry.history()[index]!;
+  const lifecycleKeys = new Set<string>();
+  for (let index = 0; index < history.length; index++) {
+    const event = history[index]!;
     const eventTime = Date.parse(event.occurredAt);
-    if (!Number.isFinite(eventTime)) { issues.push(`Event ${index} has an invalid timestamp.`); continue; }
-    else if (eventTime < previousTime) issues.push(`Event ${index} is out of chronological order.`);
+    if (!Number.isFinite(eventTime)) {
+      issues.push(`Event ${index} has an invalid timestamp.`);
+      continue;
+    }
+    if (eventTime < previousTime) issues.push(`Event ${index} is out of chronological order.`);
     previousTime = eventTime;
     const key = registry.get(event.keyId);
     if (!key) {
       issues.push(`Event ${index} references missing key '${event.keyId}'.`);
       continue;
     }
+    if (lifecycleKeys.has(event.keyId)) issues.push(`Key '${event.keyId}' has multiple lifecycle events that revoke it.`);
+    lifecycleKeys.add(event.keyId);
+    if (key.trust !== "revoked" || key.revokedAt !== new Date(eventTime).toISOString()) {
+      issues.push(`Lifecycle event ${index} does not match the key's current revocation state.`);
+    }
     if (event.type === "key-rotated") {
-      if (!event.replacementKeyId || event.replacementKeyId === event.keyId) {
-        issues.push(`Rotation event ${index} must reference a distinct replacement key.`);
+      const replacement = event.replacementKeyId ? registry.get(event.replacementKeyId) : undefined;
+      if (!event.replacementKeyId || event.replacementKeyId === event.keyId || !replacement) {
+        issues.push(`Rotation event ${index} must reference an existing, distinct replacement key.`);
+      } else {
+        if (replacement.purposes.length !== key.purposes.length ||
+            key.purposes.some(purpose => !replacement.purposes.includes(purpose))) {
+          issues.push(`Rotation event ${index} changes the key purpose set.`);
+        }
+        if (replacement.validFrom && Date.parse(replacement.validFrom) > eventTime) {
+          issues.push(`Rotation event ${index} predates the replacement key's validity window.`);
+        }
       }
-      if (rotatedKeys.has(event.keyId)) issues.push(`Key '${event.keyId}' has multiple lifecycle events that revoke it.`);
-      rotatedKeys.add(event.keyId);
-      if (key.trust !== "revoked" || key.revokedAt !== new Date(eventTime).toISOString()) {
-        issues.push(`Rotation event ${index} does not match the old key's current revocation state.`);
-      }
-      if (event.replacementKeyId && !registry.has(event.replacementKeyId)) {
-        issues.push(`Rotation event ${index} references missing replacement key '${event.replacementKeyId}'.`);
-      }
-    } else {
-      if (event.replacementKeyId !== null) issues.push(`Revocation event ${index} must not declare a replacement key.`);
-      if (rotatedKeys.has(event.keyId)) issues.push(`Key '${event.keyId}' has multiple lifecycle events that revoke it.`);
-      rotatedKeys.add(event.keyId);
-      if (key.trust !== "revoked" || key.revokedAt !== new Date(eventTime).toISOString()) {
-        issues.push(`Revocation event ${index} does not match the key's current revocation state.`);
-      }
+    } else if (event.replacementKeyId !== null) {
+      issues.push(`Revocation event ${index} must not declare a replacement key.`);
     }
   }
   return Object.freeze({
     status: issues.length === 0 ? "valid" : "invalid",
-    eventCount: registry.history().length,
+    eventCount: history.length,
     issues: Object.freeze(issues)
   });
 }
@@ -371,10 +376,15 @@ export function rotateVerificationKey(
 ): VerificationKeyRegistry {
   const old = registry.get(oldKeyId);
   if (!old) throw new Error(`Cannot rotate unknown key: ${oldKeyId}`);
+  if (old.trust === "revoked") throw new Error(`Cannot rotate already revoked key: ${oldKeyId}`);
   if (oldKeyId === replacement.keyId || registry.has(replacement.keyId)) {
     throw new Error("Replacement key ID must be new and unique.");
   }
   const rotatedAt = timestamp(options.rotatedAt, "rotatedAt");
+  const latestEvent = registry.history().at(-1);
+  if (latestEvent && Date.parse(rotatedAt) < Date.parse(latestEvent.occurredAt)) {
+    throw new RangeError("Rotation time cannot precede the latest lifecycle event.");
+  }
   if (old.purposes.length !== replacement.purposes.length ||
       old.purposes.some(purpose => !replacement.purposes.includes(purpose))) {
     throw new TypeError("Replacement key must preserve the old key purpose set; privilege changes require a separate explicit migration.");
@@ -406,4 +416,42 @@ export function rotateVerificationKey(
     reason: options.reason?.trim() || "Superseded by key rotation."
   })];
   return createVerificationKeyRegistry(retained, history);
+}
+
+
+/** Revoke a key in a new immutable registry snapshot and append an audit event. */
+export function revokeVerificationKey(
+  registry: VerificationKeyRegistry,
+  keyId: string,
+  options: { readonly revokedAt: string; readonly reason?: string }
+): VerificationKeyRegistry {
+  const current = registry.get(keyId);
+  if (!current) throw new Error(`Cannot revoke unknown key: ${keyId}`);
+  if (current.trust === "revoked") throw new Error(`Key is already revoked: ${keyId}`);
+  const revokedAt = timestamp(options.revokedAt, "revokedAt");
+  const latestEvent = registry.history().at(-1);
+  if (latestEvent && Date.parse(revokedAt) < Date.parse(latestEvent.occurredAt)) {
+    throw new RangeError("Revocation time cannot precede the latest lifecycle event.");
+  }
+  const reason = options.reason?.trim() || "Revoked by registry administrator.";
+  const records: VerificationKeyRecordInput[] = registry.list().map(record => record.keyId === keyId
+    ? {
+        keyId: record.keyId, publicKey: record.publicKey, purposes: record.purposes,
+        trust: "revoked" as const,
+        ...(record.validFrom ? { validFrom: record.validFrom } : {}),
+        ...(record.validUntil ? { validUntil: record.validUntil } : {}),
+        revokedAt, trustBeforeRevocation: record.trust, revocationReason: reason
+      }
+    : {
+        keyId: record.keyId, publicKey: record.publicKey, purposes: record.purposes, trust: record.trust,
+        ...(record.validFrom ? { validFrom: record.validFrom } : {}),
+        ...(record.validUntil ? { validUntil: record.validUntil } : {}),
+        ...(record.revokedAt ? { revokedAt: record.revokedAt } : {}),
+        ...(record.trustBeforeRevocation ? { trustBeforeRevocation: record.trustBeforeRevocation } : {}),
+        ...(record.revocationReason ? { revocationReason: record.revocationReason } : {})
+      });
+  const history = [...registry.history(), {
+    type: "key-revoked" as const, keyId, replacementKeyId: null, occurredAt: revokedAt, reason
+  }];
+  return createVerificationKeyRegistry(records, history);
 }

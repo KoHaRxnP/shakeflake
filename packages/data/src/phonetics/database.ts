@@ -2,12 +2,14 @@ import type { DataSource, DatasetIdentity } from "../provenance.js";
 import { validateDatasetIdentity } from "../provenance.js";
 import type { InventoryDatabase } from "../inventory/database.js";
 import type { PhoneticAnnotation } from "./types.js";
+import { fingerprintDatasetContent } from "../fingerprint.js";
 
 export interface PhoneticAnnotationDatabaseInput {
   readonly annotations: readonly PhoneticAnnotation[];
   readonly dataset?: DatasetIdentity;
   readonly inventory: InventoryDatabase;
   readonly sources: readonly DataSource[];
+  fingerprint(): Promise<string>;
 }
 
 export interface PhoneticAnnotationDatabase {
@@ -53,9 +55,14 @@ export function createPhoneticAnnotationDatabase(
       throw new TypeError(`Annotation ${annotation.id} has an empty note.`);
     }
 
-    byId.set(annotation.id, annotation);
+    const snapshot: PhoneticAnnotation = Object.freeze({
+      ...annotation,
+      description: Object.freeze({ ...annotation.description }),
+      provenance: Object.freeze({ ...annotation.provenance, sourceIds: Object.freeze([...annotation.provenance.sourceIds]) })
+    });
+    byId.set(annotation.id, snapshot);
     const linked = byEntry.get(annotation.inventoryEntryId) ?? [];
-    linked.push(annotation);
+    linked.push(snapshot);
     byEntry.set(annotation.inventoryEntryId, linked);
   }
 
@@ -67,6 +74,9 @@ export function createPhoneticAnnotationDatabase(
     annotationCount: byId.size,
     inventory: input.inventory,
     sources: Object.freeze(input.sources.map(source => Object.freeze({ ...source }))),
+    fingerprint() {
+      return fingerprintDatasetContent([...byId.values()].sort((a, b) => a.id.localeCompare(b.id)));
+    },
     getById(id: string) {
       return byId.get(id) ?? null;
     },

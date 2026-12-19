@@ -239,3 +239,68 @@ export function resolveInventoryMatchesEnriched(
     }))
   }));
 }
+
+
+export interface AnalysisContextInput {
+  readonly inventory: InventoryDatabase;
+  readonly phoneticDatabase?: import("@shakeflake/data").PhoneticAnnotationDatabase;
+  readonly diacriticDatabase?: import("@shakeflake/data").DiacriticDatabase;
+  readonly sources?: readonly DataSource[];
+  readonly systems?: readonly InventorySystem[];
+}
+
+export interface AnalysisContext {
+  readonly inventory: InventoryDatabase;
+  readonly phoneticDatabase: import("@shakeflake/data").PhoneticAnnotationDatabase | null;
+  readonly diacriticDatabase: import("@shakeflake/data").DiacriticDatabase | null;
+  readonly sources: readonly DataSource[] | null;
+  readonly defaultSystems: readonly InventorySystem[] | null;
+  resolveMatches(expression: PhoneticExpression, systems?: readonly InventorySystem[]): InventorySequenceMatch[];
+  resolveDetailed(expression: PhoneticExpression, systems?: readonly InventorySystem[]): DetailedInventorySequenceMatch[];
+  resolveEnriched(expression: PhoneticExpression, systems?: readonly InventorySystem[]): EnrichedInventorySequenceMatch[];
+}
+
+/**
+ * Creates a reusable facade over databases that have already passed their
+ * respective constructors' validation. The context does not mutate or rebuild
+ * those databases, infer missing facts, or upgrade provenance verification.
+ */
+export function createAnalysisContext(input: AnalysisContextInput): AnalysisContext {
+  const sources = input.sources === undefined ? null : Object.freeze([...input.sources]);
+  if (sources) {
+    const ids = new Set<string>();
+    for (const source of sources) {
+      if (ids.has(source.id)) throw new Error(`Duplicate analysis source ID: ${source.id}`);
+      ids.add(source.id);
+    }
+  }
+  const defaultSystems = input.systems === undefined
+    ? null
+    : Object.freeze([...new Set(input.systems)]);
+  const resolveSystems = (systems?: readonly InventorySystem[]) =>
+    systems === undefined ? defaultSystems ?? undefined : systems;
+
+  return Object.freeze({
+    inventory: input.inventory,
+    phoneticDatabase: input.phoneticDatabase ?? null,
+    diacriticDatabase: input.diacriticDatabase ?? null,
+    sources,
+    defaultSystems,
+    resolveMatches(expression: PhoneticExpression, systems?: readonly InventorySystem[]) {
+      return resolveInventoryMatches(expression, input.inventory, resolveSystems(systems));
+    },
+    resolveDetailed(expression: PhoneticExpression, systems?: readonly InventorySystem[]) {
+      return resolveInventoryMatchesDetailed(
+        expression, input.inventory, input.phoneticDatabase, resolveSystems(systems)
+      );
+    },
+    resolveEnriched(expression: PhoneticExpression, systems?: readonly InventorySystem[]) {
+      return resolveInventoryMatchesEnriched(expression, input.inventory, {
+        ...(input.phoneticDatabase ? { phoneticDatabase: input.phoneticDatabase } : {}),
+        ...(input.diacriticDatabase ? { diacriticDatabase: input.diacriticDatabase } : {}),
+        ...(sources ? { sources } : {}),
+        ...(resolveSystems(systems) ? { systems: resolveSystems(systems)! } : {})
+      });
+    }
+  });
+}

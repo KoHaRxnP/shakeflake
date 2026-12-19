@@ -397,7 +397,7 @@ export async function verifyAnalysisArtifact(
   }
 
   const parseOptions = artifact.record.parser.options;
-  const unsupportedOptions = Object.keys(parseOptions).filter(key => key !== "requireDelimiters");
+  const unsupportedOptions = Object.keys(parseOptions).filter(key => key !== "requireDelimiters" && key !== "notation");
   if (unsupportedOptions.length > 0) {
     return {
       status: "incompatible",
@@ -406,6 +406,9 @@ export async function verifyAnalysisArtifact(
         ...unsupportedOptions.map(key => `parser.options.${key}`)
       ])
     };
+  }
+  if (parseOptions.notation !== undefined && parseOptions.notation !== artifact.record.parser.notation) {
+    differences.push("parser.options.notation");
   }
   const parsed = parse(artifact.record.input.source, {
     notation: artifact.record.parser.notation,

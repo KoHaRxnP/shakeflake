@@ -20,10 +20,7 @@ export interface BoundaryToken {
   readonly raw: string;
 }
 
-/**
- * A recognized piece of notation syntax. The role is lexical only and does
- * not assert a phonetic interpretation or validate the surrounding sequence.
- */
+/** Lexical classification only; it does not assert phonetic meaning. */
 export interface StructuralToken {
   readonly kind: "structural";
   readonly role: "tie-bar" | "length-mark" | "tone-symbol" | "stress-mark";
@@ -38,11 +35,32 @@ export interface UnknownToken {
   readonly raw: string;
 }
 
+/** A relationship inferred only from explicit notation syntax. */
+export interface PhoneticRelation {
+  readonly kind: "tie-bar-connects";
+  readonly leftTokenIndex: number;
+  readonly rightTokenIndex: number;
+  readonly marker: string;
+  readonly raw: string;
+}
+
+/** A lexical run, not a phonological contour interpretation. */
+export interface PhoneticGroup {
+  readonly kind: "tone-symbol-run";
+  readonly startTokenIndex: number;
+  readonly endTokenIndex: number;
+  readonly raw: string;
+}
+
 export type PhoneticToken = PhoneticSegment | BoundaryToken | StructuralToken | UnknownToken;
 
 export interface PhoneticExpression {
   readonly notation: "ipa" | "extipa" | "unknown";
   readonly delimiters: { readonly open: string; readonly close: string } | null;
   readonly tokens: readonly PhoneticToken[];
+  /** Explicit relations expressed by structural markers in the source. */
+  readonly relations: readonly PhoneticRelation[];
+  /** Consecutive lexical symbol runs; no phonetic interpretation is implied. */
+  readonly groups: readonly PhoneticGroup[];
   readonly source: string;
 }

@@ -584,6 +584,13 @@ describe("inventory sequence analysis", () => {
     expect(rotated.get("old-key")?.trust).toBe("revoked");
     expect(rotated.get("old-key")?.revocationReason).toBe("Scheduled rotation");
     expect(rotated.get("new-key")?.trust).toBe("trusted");
+    expect(rotated.history()).toHaveLength(1);
+    expect(rotated.history()[0]).toMatchObject({
+      type: "key-rotated", keyId: "old-key", replacementKeyId: "new-key",
+      occurredAt: "2026-12-19T12:00:00.000Z"
+    });
+    const restoredRotation = await deserializeVerificationKeyRegistry(await serializeVerificationKeyRegistry(rotated));
+    expect(restoredRotation.history()).toEqual(rotated.history());
     expect(registry.get("old-key")?.trust).toBe("trusted");
     expect(() => rotateVerificationKey(registry, "missing", {
       keyId: "next", publicKey: second.publicKey, trust: "trusted"

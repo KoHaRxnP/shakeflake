@@ -64,11 +64,13 @@ export function resolveInventoryMatches(
 
   for (let start = 0; start < tokens.length; start += 1) {
     let sequence = "";
+    let sequenceCodePoints = 0;
     for (let end = start; end < tokens.length; end += 1) {
       const token = tokens[end]!;
       if (end > start && tokens[end - 1]!.span.end !== token.span.start) break;
+      sequenceCodePoints += Array.from(token.raw).length;
+      if (sequenceCodePoints > database.maxSequenceCodePoints) break;
       sequence += token.raw;
-      if (Array.from(sequence).length > database.maxSequenceCodePoints) break;
 
       const resolution = database.resolveSequence(sequence, systems);
       if (resolution.status === "unmatched") continue;

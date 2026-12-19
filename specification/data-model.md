@@ -54,3 +54,7 @@ When a source registry is supplied to enriched analysis, each candidate receives
 ## Database dependency identity
 
 Phonetic-annotation and diacritic-interpretation databases expose the exact inventory database instance used when their links were validated, together with an immutable snapshot of the source registry used at construction. `createAnalysisContext` rejects annotation databases bound to a different inventory instance and rejects conflicting metadata for source IDs present in both registries when an explicit context registry is supplied. This is an instance-level dependency check; it does not establish semantic equivalence between independently constructed inventory databases.
+
+## Versioned dataset identities and analysis manifest
+
+Inventory, Unicode, phonetic-annotation, and diacritic-interpretation database constructors accept an optional caller-assigned dataset identity (`id`, `version`, and `schemaVersion`). The database exposes an immutable copy; missing identity remains `null`. These values identify a dataset revision by declaration only: they are not content hashes, proof of source correctness, or a guarantee that two independently built datasets contain identical records. Unicode databases additionally retain their Unicode release, source URL, optional SHA-256, and record/range counts.

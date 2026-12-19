@@ -1,3 +1,16 @@
+export interface SourceSpan {
+  /** Half-open offsets in the original JavaScript string, measured in UTF-16 code units. */
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface ParseDiagnostic {
+  readonly code: "DANGLING_TIE_BAR" | "UNMATCHED_OPEN_DELIMITER" | "UNMATCHED_CLOSE_DELIMITER";
+  readonly severity: "warning" | "error";
+  readonly message: string;
+  readonly span: SourceSpan;
+}
+
 export type Diacritic = {
   readonly text: string;
   readonly codePoints: readonly number[];
@@ -9,12 +22,14 @@ export interface PhoneticSegment {
   readonly base: string;
   readonly diacritics: readonly Diacritic[];
   readonly raw: string;
+  readonly span: SourceSpan;
 }
 
 export interface BoundaryToken {
   readonly kind: "boundary";
   readonly value: string;
   readonly raw: string;
+  readonly span: SourceSpan;
 }
 
 /** Lexical classification only; it does not assert phonetic meaning. */
@@ -24,12 +39,14 @@ export interface StructuralToken {
   readonly value: string;
   readonly codePoints: readonly number[];
   readonly raw: string;
+  readonly span: SourceSpan;
 }
 
 export interface UnknownToken {
   readonly kind: "unknown";
   readonly value: string;
   readonly raw: string;
+  readonly span: SourceSpan;
 }
 
 export interface PhoneticRelation {
@@ -51,6 +68,7 @@ export interface TokenSyntaxNode {
   readonly kind: "token";
   readonly tokenIndex: number;
   readonly raw: string;
+  readonly span: SourceSpan;
 }
 
 export interface TieBarClusterSyntaxNode {
@@ -59,6 +77,7 @@ export interface TieBarClusterSyntaxNode {
   readonly endTokenIndex: number;
   readonly members: readonly TokenSyntaxNode[];
   readonly raw: string;
+  readonly span: SourceSpan;
 }
 
 export interface ToneSymbolRunSyntaxNode {
@@ -67,6 +86,7 @@ export interface ToneSymbolRunSyntaxNode {
   readonly endTokenIndex: number;
   readonly members: readonly TokenSyntaxNode[];
   readonly raw: string;
+  readonly span: SourceSpan;
 }
 
 export type PhoneticSyntaxChild =
@@ -79,6 +99,7 @@ export interface PhoneticSyntaxTree {
   readonly children: readonly PhoneticSyntaxChild[];
   /** Exact body text, excluding optional outer delimiters. */
   readonly raw: string;
+  readonly span: SourceSpan;
 }
 
 export type PhoneticToken = PhoneticSegment | BoundaryToken | StructuralToken | UnknownToken;
@@ -90,5 +111,6 @@ export interface PhoneticExpression {
   readonly relations: readonly PhoneticRelation[];
   readonly groups: readonly PhoneticGroup[];
   readonly syntax: PhoneticSyntaxTree;
+  readonly diagnostics: readonly ParseDiagnostic[];
   readonly source: string;
 }

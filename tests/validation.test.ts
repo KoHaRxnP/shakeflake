@@ -22,7 +22,15 @@ describe("validation diagnostics", () => {
     }));
   });
 
-  it("rejects syntax trees whose raw body omits token text", () => {\n    const expression = parse("ts");\n    const malformed = { ...expression, syntax: { ...expression.syntax, raw: "t" } } as typeof expression;\n    const result = validate(malformed);\n    expect(result.valid).toBe(false);\n    expect(result.issues).toContainEqual(expect.objectContaining({ code: "AST_INCONSISTENT", severity: "error" }));\n  });\n\n  it("rejects syntax trees that omit tokens", () => {
+  it("rejects syntax trees whose raw body omits token text", () => {
+    const expression = parse("ts");
+    const malformed = { ...expression, syntax: { ...expression.syntax, raw: "t" } } as typeof expression;
+    const result = validate(malformed);
+    expect(result.valid).toBe(false);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "AST_INCONSISTENT", severity: "error" }));
+  });
+
+  it("rejects syntax trees that omit tokens", () => {
     const expression = parse("ts");
     const malformed = {
       ...expression,

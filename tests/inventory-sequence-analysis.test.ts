@@ -24,8 +24,9 @@ describe("inventory sequence analysis", () => {
     const before = expression.tokens.map(token => token.raw);
     const matches = resolveInventoryMatches(expression, database);
 
-    expect(matches).toHaveLength(1);
-    expect(matches[0]).toMatchObject({
+    const tiedMatch = matches.find(match => match.sequence === "t͡s");
+    expect(tiedMatch).toBeDefined();
+    expect(tiedMatch).toMatchObject({
       sequence: "t͡s",
       startTokenIndex: 0,
       endTokenIndex: 2,

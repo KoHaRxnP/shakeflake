@@ -15,7 +15,7 @@ An entry has a stable project identifier, exact Unicode sequence, system members
 
 ## Source spans and diagnostics
 
-Parser token and syntax-node spans are half-open UTF-16 code-unit offsets into the original JavaScript string. When an outer delimiter pair is recognized, the body spans retain offsets into the full source, including the delimiter prefix. These offsets are intended for JavaScript slicing and editor integration; they are not Unicode code-point indexes or grapheme indexes. Parser diagnostics carry the same source-span convention. Current diagnostics are deliberately limited to dangling tie bars and unmatched outer delimiters.
+Parser token and syntax-node spans are half-open UTF-16 code-unit offsets into the original JavaScript string. When an outer delimiter pair is recognized, the body spans retain offsets into the full source, including the delimiter prefix. These offsets are intended for JavaScript slicing and editor integration; they are not Unicode code-point indexes or grapheme indexes. Parser diagnostics carry the same source-span convention. Current diagnostics include orphan combining marks, dangling tie bars, and unmatched outer delimiters. A combining mark without a preceding lexical atom is preserved as an `orphan-combining-mark` token rather than being silently promoted to a base symbol.
 
 ## Normalization
 

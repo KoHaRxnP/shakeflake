@@ -341,4 +341,17 @@ describe("inventory sequence analysis", () => {
     expect(Object.isFrozen(manifest.contentFingerprints)).toBe(true);
   });
 
+  it("signs and verifies the exact serialized artifact with a caller-owned key", async () => {
+    const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), { parserVersion: "0.1.0" });
+    const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]) as CryptoKeyPair;
+    const { signAnalysisArtifact, verifySignedAnalysisArtifact } = await import("../packages/analyzer/src/signature.js");
+    const signed = await signAnalysisArtifact(artifact, keys.privateKey, "test-key-1");
+    expect((await verifySignedAnalysisArtifact(signed, keys.publicKey)).status).toBe("valid");
+    const tampered = { ...signed, artifact: signed.artifact + " " };
+    expect((await verifySignedAnalysisArtifact(tampered, keys.publicKey)).status).toBe("invalid");
+    expect(signed.signature.keyId).toBe("test-key-1");
+  });
+
 });

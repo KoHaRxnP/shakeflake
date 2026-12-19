@@ -930,7 +930,8 @@ export type {
   VerificationTrustPolicy,
   KeyTrustEvaluation,
   RegistrySignatureVerification,
-  RegistryKeyTrust
+  RegistryKeyTrust,
+  KeyRegistryEvent
 } from "./key-registry.js";
 
 export {

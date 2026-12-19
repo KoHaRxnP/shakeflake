@@ -164,7 +164,7 @@ export function createDiacriticApplicationDatabase(
     constraintCount: constraintIds.size,
     getById: (id: string) => byId.get(id) ?? null,
     findBySegment: (segmentIndex: number) => frozenSegments.get(segmentIndex) ?? [],
-    getConstraintsFor(leftId: string, rightId: string) =>
+    getConstraintsFor: (leftId: string, rightId: string) =>
       frozenConstraints.get([leftId, rightId].join("\u0000")) ?? []
   });
 }

@@ -268,6 +268,13 @@ export interface AnalysisContext {
  * those databases, infer missing facts, or upgrade provenance verification.
  */
 export function createAnalysisContext(input: AnalysisContextInput): AnalysisContext {
+  if (input.phoneticDatabase && input.phoneticDatabase.inventory !== input.inventory) {
+    throw new Error("Phonetic annotation database was built against a different inventory database instance.");
+  }
+  if (input.diacriticDatabase && input.diacriticDatabase.inventory !== input.inventory) {
+    throw new Error("Diacritic database was built against a different inventory database instance.");
+  }
+
   const sources = input.sources === undefined ? null : Object.freeze([...input.sources]);
   if (sources) {
     const ids = new Set<string>();
@@ -275,6 +282,21 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
       if (ids.has(source.id)) throw new Error(`Duplicate analysis source ID: ${source.id}`);
       ids.add(source.id);
     }
+    const assertCompatibleRegistry = (databaseSources: readonly DataSource[], label: string) => {
+      for (const registered of databaseSources) {
+        const supplied = sources.find(source => source.id === registered.id);
+        if (!supplied ||
+            supplied.title !== registered.title ||
+            supplied.url !== registered.url ||
+            supplied.kind !== registered.kind ||
+            supplied.version !== registered.version ||
+            supplied.accessedAt !== registered.accessedAt) {
+          throw new Error(`${label} source registry conflicts with analysis context for source ID: ${registered.id}`);
+        }
+      }
+    };
+    if (input.phoneticDatabase) assertCompatibleRegistry(input.phoneticDatabase.sources, "Phonetic annotation");
+    if (input.diacriticDatabase) assertCompatibleRegistry(input.diacriticDatabase.sources, "Diacritic");
   }
   const defaultSystems = input.systems === undefined
     ? null

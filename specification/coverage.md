@@ -51,3 +51,5 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 | Record-to-source content review | Schema and factory implemented | Explicitly records supported, contradicted, inconclusive, or not-reviewed assessments with reviewer, method, timestamp, and locator. No record is marked supported without an explicit review. |
 
 | Inventory source evidence integration | Initial implementation | Inventory databases can attach immutable source snapshots and record-to-source reviews, validate source and record references, enforce digest/status consistency, and query evidence by source or inventory record. Evidence is currently held in memory; durable persistence and inclusion in analysis artifacts/manifests remain future work. |
+
+| Artifact source evidence | Initial implementation | Enriched inventory candidates in analysis artifacts now carry the acquisition snapshots for their cited sources and explicit content reviews for the matched inventory record. Canonical artifact serialization and deserialization validate and preserve these evidence records. This remains evidence capture, not an independent re-review of source truth. |

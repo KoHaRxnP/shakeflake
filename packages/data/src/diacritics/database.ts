@@ -1,4 +1,5 @@
-import type { DataSource } from "../provenance.js";
+import type { DataSource, DatasetIdentity } from "../provenance.js";
+import { validateDatasetIdentity } from "../provenance.js";
 import type { InventoryDatabase } from "../inventory/database.js";
 import type {
   DiacriticAttachment,
@@ -8,11 +9,13 @@ import type {
 
 export interface DiacriticDatabaseInput {
   readonly interpretations: readonly DiacriticInterpretation[];
+  readonly dataset?: DatasetIdentity;
   readonly inventory: InventoryDatabase;
   readonly sources: readonly DataSource[];
 }
 
 export interface DiacriticDatabase {
+  readonly dataset: DatasetIdentity | null;
   readonly interpretationCount: number;
   /** Exact inventory database instance used to validate interpretation links. */
   readonly inventory: InventoryDatabase;
@@ -56,6 +59,7 @@ function validateProvenance(
 
 /** Indexes explicit source-backed interpretations without inferring IPA meaning. */
 export function createDiacriticDatabase(input: DiacriticDatabaseInput): DiacriticDatabase {
+  const dataset = validateDatasetIdentity(input.dataset);
   const sourceIds = new Set(input.sources.map(source => source.id));
   const byId = new Map<string, DiacriticInterpretation>();
   const byEntry = new Map<string, DiacriticInterpretation[]>();
@@ -80,6 +84,7 @@ export function createDiacriticDatabase(input: DiacriticDatabaseInput): Diacriti
     [key, Object.freeze([...values])] as const
   ));
   return Object.freeze({
+    dataset,
     interpretationCount: byId.size,
     inventory: input.inventory,
     sources: Object.freeze(input.sources.map(source => Object.freeze({ ...source }))),

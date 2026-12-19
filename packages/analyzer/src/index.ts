@@ -901,6 +901,7 @@ export { createArtifactVerificationReport } from "./verification-report.js";
 export type {
   ArtifactVerificationReport,
   ArtifactSignatureEvidence,
+  ArtifactSourceEvidenceReport,
   CreateArtifactVerificationReportOptions,
   SignatureTrustState
 } from "./verification-report.js";

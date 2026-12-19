@@ -49,3 +49,8 @@ No authoritative diacritic interpretation or composition data is populated yet. 
 ## Provenance evidence in enriched analysis
 
 When a source registry is supplied to enriched analysis, each candidate receives a provenance evidence list with separate records for inventory entries, phonetic annotations, and diacritic interpretations. Each item retains its original provenance claim, resolved source metadata, and unresolved source IDs. The aggregate resolution state is `unavailable` when no registry was supplied, `complete` when every referenced source ID resolves, and `incomplete` when at least one ID is missing. This is a registry-resolution report, not an independent verification of the underlying claim. Unicode dataset provenance remains separately available as dataset version, source URL, and optional digest; it is not merged into phonetic evidence.
+
+
+## Database dependency identity
+
+Phonetic-annotation and diacritic-interpretation databases expose the exact inventory database instance used when their links were validated, together with an immutable snapshot of the source registry used at construction. `createAnalysisContext` rejects annotation databases bound to a different inventory instance and rejects conflicting or missing source metadata when an explicit context registry is supplied. This is an instance-level dependency check; it does not establish semantic equivalence between independently constructed inventory databases.

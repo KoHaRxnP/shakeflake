@@ -9,6 +9,7 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | Explicit Unicode normalization | Implemented | Caller selects NFC/NFD/NFKC/NFKD. |
 | Grapheme segmentation | Implemented with runtime support | Uses Intl.Segmenter; fallback is intentionally conservative. |
 | Loss-preserving source retention | Initial implementation | Serializer returns the original source. |
+| Structural tokenization | Initial implementation | Explicit tie-bar, length-mark, tone-symbol, and stress-mark tokens; lexical only, not semantic. |
 | IPA inventory | Seed only; indexed | Not complete; current entries are explicitly unverified. |
 | IPA diacritics | Semantic schema initial implementation | Source-backed interpretation records; no authoritative data populated. |
 | extIPA inventory | Not implemented | Requires authoritative extIPA source review. |

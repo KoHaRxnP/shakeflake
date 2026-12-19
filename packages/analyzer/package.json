@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@shakeflake/core": "workspace:*",
-    "@shakeflake/data": "workspace:*"
+    "@shakeflake/data": "workspace:*",
+    "@shakeflake/parser": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.8.3"

@@ -869,3 +869,11 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
 
 export { signAnalysisArtifact, verifySignedAnalysisArtifact } from "./signature.js";
 export type { SignedAnalysisArtifact, AnalysisArtifactSignatureVerification } from "./signature.js";
+
+export { createArtifactVerificationReport } from "./verification-report.js";
+export type {
+  ArtifactVerificationReport,
+  ArtifactSignatureEvidence,
+  CreateArtifactVerificationReportOptions,
+  SignatureTrustState
+} from "./verification-report.js";

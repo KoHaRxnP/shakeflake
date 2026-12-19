@@ -23,7 +23,6 @@ describe("source provenance evidence", () => {
 
   it("distinguishes matching and mismatching independently supplied digests", async () => {
     const bytes = new TextEncoder().encode("snapshot");
-    const digest = "sha256";
     const actual = await createSourceSnapshotEvidence({
       source: SOURCES[0]!,
       bytes
@@ -40,7 +39,6 @@ describe("source provenance evidence", () => {
     });
     expect(matched.integrityStatus).toBe("matched");
     expect(mismatched.integrityStatus).toBe("mismatched");
-    expect(digest).toBe("sha256");
   });
 
   it("requires reviewed evidence fields before recording a content assessment", () => {

@@ -272,6 +272,12 @@ export interface AnalysisContextManifest {
   } | null;
   readonly systems: readonly InventorySystem[] | null;
   readonly sourceIds: readonly string[] | null;
+  readonly contentFingerprints: {
+    readonly inventory: string;
+    readonly phonetics: string | null;
+    readonly diacritics: string | null;
+    readonly unicode: string | null;
+  };
 }
 
 export interface AnalysisContext {
@@ -284,6 +290,7 @@ export interface AnalysisContext {
   resolveMatches(expression: PhoneticExpression, systems?: readonly InventorySystem[]): InventorySequenceMatch[];
   resolveDetailed(expression: PhoneticExpression, systems?: readonly InventorySystem[]): DetailedInventorySequenceMatch[];
   resolveEnriched(expression: PhoneticExpression, systems?: readonly InventorySystem[]): EnrichedInventorySequenceMatch[];
+  createReproducibilityManifest(): Promise<AnalysisContextManifest>;
 }
 
 /**
@@ -327,7 +334,7 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
   const resolveSystems = (systems?: readonly InventorySystem[]) =>
     systems === undefined ? defaultSystems ?? undefined : systems;
   const unicodeDatabase = input.inventory.unicodeDatabase;
-  const manifest: AnalysisContextManifest = Object.freeze({
+  const baseManifest = {
     schemaVersion: 1,
     identityCoverage: input.inventory.dataset &&
       (!input.phoneticDatabase || input.phoneticDatabase.dataset) &&
@@ -351,10 +358,32 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
     }) : null,
     systems: defaultSystems,
     sourceIds: sources ? Object.freeze(sources.map(source => source.id).sort()) : null
+  };
+  const manifest: AnalysisContextManifest = Object.freeze({
+    ...baseManifest,
+    contentFingerprints: Object.freeze({ inventory: "", phonetics: null, diacritics: null, unicode: null })
   });
+  const createReproducibilityManifest = async (): Promise<AnalysisContextManifest> => {
+    const [inventoryFingerprint, phoneticFingerprint, diacriticFingerprint, unicodeFingerprint] = await Promise.all([
+      input.inventory.fingerprint(),
+      input.phoneticDatabase?.fingerprint() ?? Promise.resolve(null),
+      input.diacriticDatabase?.fingerprint() ?? Promise.resolve(null),
+      unicodeDatabase?.fingerprint() ?? Promise.resolve(null)
+    ]);
+    return Object.freeze({
+      ...baseManifest,
+      contentFingerprints: Object.freeze({
+        inventory: inventoryFingerprint,
+        phonetics: phoneticFingerprint,
+        diacritics: diacriticFingerprint,
+        unicode: unicodeFingerprint
+      })
+    });
+  };
 
   return Object.freeze({
     manifest,
+    createReproducibilityManifest,
     inventory: input.inventory,
     phoneticDatabase: input.phoneticDatabase ?? null,
     diacriticDatabase: input.diacriticDatabase ?? null,

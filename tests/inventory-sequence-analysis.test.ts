@@ -597,4 +597,26 @@ describe("inventory sequence analysis", () => {
     }, { rotatedAt: "2026-12-19T12:00:00.000Z" })).toThrow(/unknown key/);
   });
 
+
+  it("rejects registry keys whose declared purpose does not authorize report signing", async () => {
+    const { createVerificationKeyRegistry, verifySignedArtifactVerificationReportWithRegistry } =
+      await import("../packages/analyzer/src/key-registry.js");
+    const keys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const registry = createVerificationKeyRegistry([{
+      keyId: "analysis-only", publicKey: keys.publicKey,
+      purposes: ["analysis-artifact-signing"], trust: "trusted"
+    }]);
+    const signed = {
+      format: "shakeflake-signed-verification-report" as const,
+      formatVersion: 1 as const,
+      report: "{}",
+      signature: { algorithm: "ECDSA-P256-SHA256" as const, keyId: "analysis-only", value: "AA" }
+    };
+    expect(await verifySignedArtifactVerificationReportWithRegistry(signed, registry))
+      .toMatchObject({ status: "wrong-purpose", keyId: "analysis-only" });
+  });
+
+
 });

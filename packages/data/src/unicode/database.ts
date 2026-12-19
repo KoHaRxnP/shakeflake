@@ -1,6 +1,7 @@
 import type { UnicodeCharacterRecord, UnicodeDataRange } from "./types.js";
 import type { DatasetIdentity } from "../provenance.js";
 import { validateDatasetIdentity } from "../provenance.js";
+import { fingerprintDatasetContent } from "../fingerprint.js";
 
 export interface UnicodeDatabaseInput {
   readonly records: readonly UnicodeCharacterRecord[];
@@ -23,6 +24,7 @@ export interface UnicodeDatabase {
   readonly sha256: string | null;
   readonly recordCount: number;
   readonly rangeCount: number;
+  fingerprint(): Promise<string>;
   getByCodePoint(codePoint: number): UnicodeCharacterRecord | null;
   getRangeByCodePoint(codePoint: number): UnicodeDataRange | null;
   resolveCodePoint(codePoint: number): UnicodeCodePointResolution;
@@ -70,8 +72,9 @@ export function createUnicodeDatabase(input: UnicodeDatabaseInput): UnicodeDatab
     }
     const key = normalizeName(record.name);
     if (names.has(key)) throw new Error(`Duplicate Unicode character name: ${key}`);
-    records.set(record.codePoint, record);
-    names.set(key, record);
+    const snapshot = Object.freeze({ ...record });
+    records.set(record.codePoint, snapshot);
+    names.set(key, snapshot);
     const category = categories.get(record.generalCategory) ?? [];
     category.push(record);
     categories.set(record.generalCategory, category);
@@ -80,7 +83,11 @@ export function createUnicodeDatabase(input: UnicodeDatabaseInput): UnicodeDatab
     combiningClasses.set(record.canonicalCombiningClass, combining);
   }
 
-  const ranges = [...(input.ranges ?? [])].sort((a, b) => a.startCodePoint - b.startCodePoint);
+  const ranges = [...(input.ranges ?? [])].map(range => Object.freeze({
+    ...range,
+    first: Object.freeze({ ...range.first }),
+    last: Object.freeze({ ...range.last })
+  })).sort((a, b) => a.startCodePoint - b.startCodePoint);
   let previousEnd = -1;
   for (const range of ranges) {
     assertCodePoint(range.startCodePoint);
@@ -105,6 +112,18 @@ export function createUnicodeDatabase(input: UnicodeDatabaseInput): UnicodeDatab
     sha256: input.sha256?.toLowerCase() ?? null,
     recordCount: records.size,
     rangeCount: ranges.length,
+    fingerprint() {
+      const content = {
+        records: [...records.values()].sort((a, b) => a.codePoint - b.codePoint),
+        ranges: ranges.map(range => ({
+          startCodePoint: range.startCodePoint,
+          endCodePoint: range.endCodePoint,
+          first: range.first,
+          last: range.last
+        }))
+      };
+      return fingerprintDatasetContent(content);
+    },
     getByCodePoint(codePoint: number) {
       assertCodePoint(codePoint);
       return records.get(codePoint) ?? null;

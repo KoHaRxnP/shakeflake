@@ -552,4 +552,42 @@ describe("inventory sequence analysis", () => {
     })).status).toBe("revoked-key");
   });
 
+
+  it("persists public-key registries and rotates keys without retaining private material", async () => {
+    const {
+      createVerificationKeyRegistry, serializeVerificationKeyRegistry,
+      deserializeVerificationKeyRegistry, rotateVerificationKey
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const first = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const second = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const registry = createVerificationKeyRegistry([{
+      keyId: "old-key", publicKey: first.publicKey, trust: "trusted",
+      validFrom: "2026-01-01T00:00:00.000Z"
+    }]);
+    const serialized = await serializeVerificationKeyRegistry(registry);
+    const restored = await deserializeVerificationKeyRegistry(serialized);
+    expect(restored.get("old-key")?.trust).toBe("trusted");
+    expect(restored.get("old-key")?.publicKey.usages).toEqual(["verify"]);
+    expect(await serializeVerificationKeyRegistry(restored)).toBe(serialized);
+    const tampered = JSON.parse(serialized) as Record<string, unknown>;
+    tampered.integrity = "sha256:" + "0".repeat(64);
+    await expect(deserializeVerificationKeyRegistry(JSON.stringify(tampered))).rejects.toThrow(/integrity/);
+
+    const rotated = rotateVerificationKey(registry, "old-key", {
+      keyId: "new-key", publicKey: second.publicKey, trust: "trusted",
+      validFrom: "2026-12-19T00:00:00.000Z"
+    }, { rotatedAt: "2026-12-19T12:00:00.000Z", reason: "Scheduled rotation" });
+    expect(rotated.get("old-key")?.trust).toBe("revoked");
+    expect(rotated.get("old-key")?.revocationReason).toBe("Scheduled rotation");
+    expect(rotated.get("new-key")?.trust).toBe("trusted");
+    expect(registry.get("old-key")?.trust).toBe("trusted");
+    expect(() => rotateVerificationKey(registry, "missing", {
+      keyId: "next", publicKey: second.publicKey, trust: "trusted"
+    }, { rotatedAt: "2026-12-19T12:00:00.000Z" })).toThrow(/unknown key/);
+  });
+
 });

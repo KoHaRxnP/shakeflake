@@ -97,7 +97,7 @@ describe("parser", () => {
     });
   });
 
-  it("preserves exact source across the complete syntax tree", () => {
+  it("handles slash delimiters and reports unmatched closing delimiters", () => {\n    expect(parse("/a/").delimiters).toEqual({ open: "/", close: "/" });\n    expect(parse("a/").diagnostics[0]).toMatchObject({\n      code: "UNMATCHED_CLOSE_DELIMITER", span: { start: 1, end: 2 }\n    });\n    expect(() => parse("a", { requireDelimiters: true })).toThrow(SyntaxError);\n  });\n\n  it("preserves exact source across the complete syntax tree", () => {
     const source = "[ˈt͡sːã˥˩]";
     const expression = parse(source);
     expect(serialize(expression)).toBe(source);

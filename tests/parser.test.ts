@@ -18,29 +18,43 @@ describe("parser", () => {
     expect(parse("t").tokens).toHaveLength(1);
   });
 
-  it("represents tie bars as explicit structural tokens and relations", () => {
+  it("builds a tie-bar cluster without losing its component tokens", () => {
     const expression = parse("t͡s");
-    expect(expression.tokens.map((token) => token.kind === "structural" ? token.role : token.kind))
-      .toEqual(["segment", "tie-bar", "segment"]);
-    expect(expression.relations).toEqual([{
-      kind: "tie-bar-connects",
-      leftTokenIndex: 0,
-      rightTokenIndex: 2,
-      marker: "͡",
+    expect(expression.syntax.children).toEqual([{
+      kind: "tie-bar-cluster",
+      startTokenIndex: 0,
+      endTokenIndex: 2,
+      members: [
+        { kind: "token", tokenIndex: 0, raw: "t" },
+        { kind: "token", tokenIndex: 1, raw: "͡" },
+        { kind: "token", tokenIndex: 2, raw: "s" }
+      ],
       raw: "t͡s"
     }]);
+    expect(expression.relations).toHaveLength(1);
   });
 
-  it("supports chained tie-bar relations without merging source segments", () => {
-    const expression = parse("t͡s͡t");
-    expect(expression.relations).toHaveLength(2);
-    expect(expression.relations.map((relation) => [relation.leftTokenIndex, relation.rightTokenIndex]))
-      .toEqual([[0, 2], [2, 4]]);
+  it("builds chained tie-bar clusters and leaves interrupted markers ungrouped", () => {
+    expect(parse("t͡s͡t").syntax.children[0].kind).toBe("tie-bar-cluster");
+    expect(parse("t͡ s").syntax.children.map((node) => node.kind))
+      .toEqual(["token", "token", "token"]);
   });
 
-  it("does not create a relation for a dangling tie bar", () => {
+  it("keeps dangling tie bars as ordinary structural nodes", () => {
+    expect(parse("t͡").syntax.children.map((node) => node.kind)).toEqual(["token", "token"]);
     expect(parse("t͡").relations).toEqual([]);
-    expect(parse("͡s").relations).toEqual([]);
+  });
+
+  it("groups contiguous tone symbols in the syntax tree", () => {
+    const expression = parse("˥˩a");
+    expect(expression.syntax.children.map((node) => node.kind))
+      .toEqual(["tone-symbol-run", "token"]);
+    expect(expression.syntax.children[0].raw).toBe("˥˩");
+  });
+
+  it("does not group tone symbols across intervening segments", () => {
+    expect(parse("˥a˩").syntax.children.map((node) => node.kind))
+      .toEqual(["token", "token", "token"]);
   });
 
   it("recognizes length marks without attaching phonetic meaning", () => {
@@ -50,20 +64,6 @@ describe("parser", () => {
     )).toEqual(["length-mark", "length-mark"]);
   });
 
-  it("retains contiguous tone symbols as a lexical run", () => {
-    const expression = parse("˥˩a˧");
-    expect(expression.groups).toEqual([{
-      kind: "tone-symbol-run",
-      startTokenIndex: 0,
-      endTokenIndex: 1,
-      raw: "˥˩"
-    }]);
-  });
-
-  it("does not join tone symbols across intervening segments", () => {
-    expect(parse("˥a˩").groups).toEqual([]);
-  });
-
   it("keeps stress marks distinct from ordinary boundaries", () => {
     const expression = parse("ˈkaˌta");
     expect(expression.tokens.filter((token) => token.kind === "structural").map((token) =>
@@ -71,10 +71,11 @@ describe("parser", () => {
     )).toEqual(["stress-mark", "stress-mark"]);
   });
 
-  it("preserves exact source across mixed structural tokens and combining marks", () => {
-    const source = "[ˈt͡sːã˥]";
+  it("preserves exact source across the complete syntax tree", () => {
+    const source = "[ˈt͡sːã˥˩]";
     const expression = parse(source);
     expect(serialize(expression)).toBe(source);
+    expect(expression.syntax.children.map((node) => node.raw).join("")).toBe("ˈt͡sːã˥");
     expect(expression.tokens.map((token) => token.raw).join("")).toBe("ˈt͡sːã˥");
   });
 });

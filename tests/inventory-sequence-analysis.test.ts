@@ -156,6 +156,19 @@ describe("inventory sequence analysis", () => {
     expect(Object.isFrozen(context.manifest.inventory.identity)).toBe(true);
   });
 
+  it("fingerprints canonical inventory content independent of entry order", async () => {
+    const reversed = createInventoryDatabase({
+      entries: [tiedAffricate, ...INITIAL_INVENTORY],
+      sources: SOURCES
+    });
+    const normal = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY, tiedAffricate],
+      sources: SOURCES
+    });
+    expect(await normal.fingerprint()).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(await normal.fingerprint()).toBe(await reversed.fingerprint());
+  });
+
   it("returns no matches for an empty inventory", () => {
     const database = createInventoryDatabase({ entries: [], sources: SOURCES });
     expect(database.maxSequenceCodePoints).toBe(0);

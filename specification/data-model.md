@@ -39,6 +39,6 @@ A diacritic interpretation links an explicitly classified diacritic inventory en
 
 A diacritic attachment records a selected interpretation on a segment index and preserves the input/source order of attachments. It does not mutate the segment's phonetic features. The application database validates segment bounds, inventory links, interpretation links, and unique order positions.
 
-Composition constraints are explicit, provenance-bearing relationships between interpretation definitions: `may-co-occur`, `incompatible`, or `left-before-right`. They are stored as claims only. The database does not enforce, infer, or execute them; consumers must treat missing constraints as unknown, not as permission or prohibition.
+Composition constraints are explicit, provenance-bearing relationships between interpretation definitions: `may-co-occur`, `incompatible`, or `left-before-right`. The first two relations are symmetric during lookup; `left-before-right` is directional and is returned only in its declared order. They are stored as claims only. The database does not enforce, infer, or execute them; consumers must treat missing constraints as unknown, not as permission or prohibition.
 
 No authoritative diacritic interpretation or composition data is populated yet. Automatic application, feature mutation, normalization, and IPA/extIPA conformance remain unimplemented.

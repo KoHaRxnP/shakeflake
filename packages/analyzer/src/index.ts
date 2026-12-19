@@ -293,6 +293,43 @@ export async function createAnalysisRecord(
   });
 }
 
+export interface AnalysisArtifact {
+  readonly schemaVersion: 1;
+  readonly record: ReproducibleAnalysisRecord;
+  readonly result: {
+    readonly matches: readonly EnrichedInventorySequenceMatch[];
+    readonly diagnostics: readonly PhoneticExpression["diagnostics"][number][];
+    readonly tokenCount: number;
+  };
+}
+
+/**
+ * Produces a portable analysis snapshot containing reproducibility inputs and
+ * enriched inventory-resolution output. The artifact deliberately preserves
+ * ambiguous candidates and parser diagnostics instead of selecting a result.
+ */
+export async function createAnalysisArtifact(
+  context: AnalysisContext,
+  expression: PhoneticExpression,
+  metadata: AnalysisRecordMetadata
+): Promise<AnalysisArtifact> {
+  const [record, matches] = await Promise.all([
+    createAnalysisRecord(context, expression, metadata),
+    Promise.resolve(context.resolveEnriched(expression))
+  ]);
+  return Object.freeze({
+    schemaVersion: 1,
+    record,
+    result: Object.freeze({
+      matches: Object.freeze(matches),
+      diagnostics: Object.freeze(expression.diagnostics.map(diagnostic =>
+        Object.freeze({ ...diagnostic, span: Object.freeze({ ...diagnostic.span }) })
+      )),
+      tokenCount: expression.tokens.length
+    })
+  });
+}
+
 export interface AnalysisContextInput {
   readonly inventory: InventoryDatabase;
   readonly phoneticDatabase?: import("@shakeflake/data").PhoneticAnnotationDatabase;

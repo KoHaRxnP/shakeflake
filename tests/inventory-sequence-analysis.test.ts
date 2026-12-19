@@ -5,7 +5,7 @@ import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
 import { createPhoneticAnnotationDatabase } from "../packages/data/src/phonetics/database.js";
 import { SOURCES } from "../packages/data/src/provenance.js";
 import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
-import { createAnalysisContext, resolveInventoryMatches } from "../packages/analyzer/src/index.js";
+import { createAnalysisContext, createAnalysisRecord, resolveInventoryMatches } from "../packages/analyzer/src/index.js";
 
 describe("inventory sequence analysis", () => {
   const tiedAffricate: InventoryEntry = {
@@ -168,6 +168,30 @@ describe("inventory sequence analysis", () => {
     });
     expect(await normal.fingerprint()).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(await normal.fingerprint()).toBe(await reversed.fingerprint());
+  });
+
+  it("records exact input and declared parser configuration with dataset fingerprints", async () => {
+    const database = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY],
+      sources: SOURCES,
+      dataset: { id: "shakeflake.seed-inventory", version: "0.1.0", schemaVersion: "1" }
+    });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const expression = parse("/t͡s/", { notation: "ipa" });
+    const record = await createAnalysisRecord(context, expression, {
+      parserVersion: "0.1.0",
+      parseOptions: { notation: "ipa", requireDelimiters: false }
+    });
+    expect(record.input.source).toBe("/t͡s/");
+    expect(record.input.sha256).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(record.parser).toMatchObject({
+      version: "0.1.0",
+      notation: "ipa",
+      options: { notation: "ipa", requireDelimiters: false }
+    });
+    expect(record.datasets.contentFingerprints.inventory).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(Object.isFrozen(record)).toBe(true);
+    await expect(createAnalysisRecord(context, expression, { parserVersion: " " })).rejects.toThrow(/non-empty/);
   });
 
   it("returns no matches for an empty inventory", () => {

@@ -32,6 +32,11 @@ export interface KeyRegistryEvent {
   readonly occurredAt: string;
   readonly reason: string | null;
 }
+export interface KeyRegistryHistoryVerification {
+  readonly status: "valid" | "invalid";
+  readonly eventCount: number;
+  readonly issues: readonly string[];
+}
 export interface VerificationKeyRegistry {
   readonly size: number;
   get(keyId: string): VerificationKeyRecord | undefined;
@@ -121,6 +126,52 @@ export function createVerificationKeyRegistry(
     history() { return historySnapshot; }
   });
 }
+/** Validate lifecycle history against the current registry snapshot. This is semantic consistency checking, not authenticity verification. */
+export function verifyVerificationKeyRegistryHistory(
+  registry: VerificationKeyRegistry
+): KeyRegistryHistoryVerification {
+  const issues: string[] = [];
+  let previousTime = Number.NEGATIVE_INFINITY;
+  const rotatedKeys = new Set<string>();
+  for (let index = 0; index < registry.history().length; index++) {
+    const event = registry.history()[index]!;
+    const eventTime = Date.parse(event.occurredAt);
+    if (!Number.isFinite(eventTime)) issues.push(`Event ${index} has an invalid timestamp.`);
+    else if (eventTime < previousTime) issues.push(`Event ${index} is out of chronological order.`);
+    previousTime = eventTime;
+    const key = registry.get(event.keyId);
+    if (!key) {
+      issues.push(`Event ${index} references missing key '${event.keyId}'.`);
+      continue;
+    }
+    if (event.type === "key-rotated") {
+      if (!event.replacementKeyId || event.replacementKeyId === event.keyId) {
+        issues.push(`Rotation event ${index} must reference a distinct replacement key.`);
+      }
+      if (rotatedKeys.has(event.keyId)) issues.push(`Key '${event.keyId}' has multiple lifecycle events that revoke it.`);
+      rotatedKeys.add(event.keyId);
+      if (key.trust !== "revoked" || key.revokedAt !== new Date(eventTime).toISOString()) {
+        issues.push(`Rotation event ${index} does not match the old key's current revocation state.`);
+      }
+      if (event.replacementKeyId && !registry.has(event.replacementKeyId)) {
+        issues.push(`Rotation event ${index} references missing replacement key '${event.replacementKeyId}'.`);
+      }
+    } else {
+      if (event.replacementKeyId !== null) issues.push(`Revocation event ${index} must not declare a replacement key.`);
+      if (rotatedKeys.has(event.keyId)) issues.push(`Key '${event.keyId}' has multiple lifecycle events that revoke it.`);
+      rotatedKeys.add(event.keyId);
+      if (key.trust !== "revoked" || key.revokedAt !== new Date(eventTime).toISOString()) {
+        issues.push(`Revocation event ${index} does not match the key's current revocation state.`);
+      }
+    }
+  }
+  return Object.freeze({
+    status: issues.length === 0 ? "valid" : "invalid",
+    eventCount: registry.history().length,
+    issues: Object.freeze(issues)
+  });
+}
+
 export function evaluateVerificationKeyTrust(
   record: VerificationKeyRecord,
   policy: VerificationTrustPolicy = {}
@@ -339,7 +390,7 @@ export function rotateVerificationKey(
       ...(record.revocationReason ? { revocationReason: record.revocationReason } : {})
     }));
   retained.push({
-    keyId: old.keyId, publicKey: old.publicKey, trust: "revoked",
+    keyId: old.keyId, publicKey: old.publicKey, purposes: old.purposes, trust: "revoked",
     ...(old.validFrom ? { validFrom: old.validFrom } : {}),
     ...(old.validUntil ? { validUntil: old.validUntil } : {}),
     revokedAt: rotatedAt,

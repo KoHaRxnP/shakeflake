@@ -933,7 +933,9 @@ export type {
   RegistryKeyTrust,
   VerificationKeyPurpose,
   KeyRegistryEvent,
-  KeyRegistryHistoryVerification
+  KeyRegistryHistoryVerification,
+  SignedVerificationKeyRegistryCheckpoint,
+  RegistryCheckpointVerification
 } from "./key-registry.js";
 
 export {
@@ -941,5 +943,7 @@ export {
   deserializeVerificationKeyRegistry,
   rotateVerificationKey,
   revokeVerificationKey,
-  verifyVerificationKeyRegistryHistory
+  verifyVerificationKeyRegistryHistory,
+  createVerificationKeyRegistryCheckpoint,
+  verifyVerificationKeyRegistryCheckpoint
 } from "./key-registry.js";

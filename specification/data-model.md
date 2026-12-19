@@ -37,8 +37,10 @@ Phonetic descriptions are separate, provenance-bearing annotations linked to inv
 
 A diacritic interpretation links an explicitly classified diacritic inventory entry to a source-backed description, target scope, and broad operation. Unicode combining-mark status never creates phonetic meaning.
 
-A diacritic attachment records a selected interpretation on a segment index and preserves the input/source order of attachments. It does not mutate the segment's phonetic features. The application database validates segment bounds, inventory links, interpretation links, and unique order positions.
+A diacritic attachment records a selected interpretation on a parser lexical-atom index and preserves the input/source order of attachments. This index is not a phonological segment index. It does not mutate the segment's phonetic features. The application database validates segment bounds, inventory links, interpretation links, and unique order positions.
 
 Composition constraints are explicit, provenance-bearing relationships between interpretation definitions: `may-co-occur`, `incompatible`, or `left-before-right`. The first two relations are symmetric during lookup; `left-before-right` is directional and is returned only in its declared order. They are stored as claims only. The database does not enforce, infer, or execute them; consumers must treat missing constraints as unknown, not as permission or prohibition.
+
+The parser preserves unattached combining marks as separate orphan tokens with source spans and warnings. The parser's lexical-atom index must not be interpreted as a phonological segment index.
 
 No authoritative diacritic interpretation or composition data is populated yet. Automatic application, feature mutation, normalization, and IPA/extIPA conformance remain unimplemented.

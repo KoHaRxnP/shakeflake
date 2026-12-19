@@ -25,7 +25,7 @@ Serialization / explicit normalization
 
 ## Required boundaries
 
-- Tokenization emits one `lexical-atom` per non-combining base scalar and attaches following Unicode combining marks to that atom. The token kind is `lexical-atom`; it does not claim phonological segmentation. Spacing modifier letters and multi-scalar phonetic units require later source-backed interpretation.
+- Tokenization emits one `lexical-atom` per non-combining base scalar and attaches following Unicode combining marks to that atom. The token kind is `lexical-atom`; it does not claim phonological segmentation. Spacing modifier letters remain independent lexical atoms and expose their Unicode `baseCodePoint`; the parser does not infer modifier attachment or phonetic function. Multi-scalar phonetic units remain separate tokens unless an explicit structural rule applies, and require later source-backed interpretation.
 - The syntax tree groups only explicit lexical patterns: adjacent tie-bar chains and consecutive tone-symbol runs.
 - Tokens and syntax-tree nodes retain half-open source spans and exact raw source. Offsets are measured in UTF-16 code units against the original JavaScript string; the outer delimiter characters are included in the coordinate space. Nodes do not replace or merge the underlying token stream.
 - The parser emits conservative, source-located warnings for orphan combining marks, dangling tie bars, and unmatched outer delimiters. The validator additionally checks that AST children cover the token stream exactly once, grouped nodes have the expected lexical shape, and token/node spans map back to the exact source. These checks do not claim full grammar validation.

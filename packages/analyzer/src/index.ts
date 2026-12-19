@@ -408,7 +408,10 @@ export async function verifyAnalysisArtifact(
     };
   }
   if (parseOptions.notation !== undefined && parseOptions.notation !== artifact.record.parser.notation) {
-    differences.push("parser.options.notation");
+    return {
+      status: "incompatible",
+      differences: Object.freeze([...differences, "parser.options.notation"])
+    };
   }
   const parsed = parse(artifact.record.input.source, {
     notation: artifact.record.parser.notation,

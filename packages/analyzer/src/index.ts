@@ -275,7 +275,7 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
     throw new Error("Diacritic database was built against a different inventory database instance.");
   }
 
-  const sources = input.sources === undefined ? null : Object.freeze([...input.sources]);
+  const sources = input.sources === undefined ? null : Object.freeze(input.sources.map(source => Object.freeze({ ...source })));
   if (sources) {
     const ids = new Set<string>();
     for (const source of sources) {
@@ -285,12 +285,11 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
     const assertCompatibleRegistry = (databaseSources: readonly DataSource[], label: string) => {
       for (const registered of databaseSources) {
         const supplied = sources.find(source => source.id === registered.id);
-        if (!supplied ||
-            supplied.title !== registered.title ||
+        if (supplied && (supplied.title !== registered.title ||
             supplied.url !== registered.url ||
             supplied.kind !== registered.kind ||
             supplied.version !== registered.version ||
-            supplied.accessedAt !== registered.accessedAt) {
+            supplied.accessedAt !== registered.accessedAt)) {
           throw new Error(`${label} source registry conflicts with analysis context for source ID: ${registered.id}`);
         }
       }

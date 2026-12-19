@@ -1,10 +1,12 @@
 import type { UnicodeDatabase } from "../unicode/database.js";
 import type { InventoryEntry, InventorySystem } from "./types.js";
-import type { DataSource } from "../provenance.js";
+import type { DataSource, DatasetIdentity } from "../provenance.js";
+import { validateDatasetIdentity } from "../provenance.js";
 import { codePointsOf } from "./types.js";
 
 export interface InventoryDatabaseInput {
   readonly entries: readonly InventoryEntry[];
+  readonly dataset?: DatasetIdentity;
   readonly systems?: readonly InventorySystem[];
   readonly sources?: readonly DataSource[];
   readonly unicodeDatabase?: UnicodeDatabase;
@@ -27,6 +29,8 @@ export interface InventorySequenceResolution {
 }
 
 export interface InventoryDatabase {
+  readonly dataset: DatasetIdentity | null;
+  readonly unicodeDatabase: UnicodeDatabase | null;
   readonly entryCount: number;
   /** Largest registered sequence length measured in Unicode scalar values. */
   readonly maxSequenceCodePoints: number;
@@ -45,6 +49,7 @@ export interface InventoryDatabase {
  * this function never infers phonetic membership or meaning from Unicode data.
  */
 export function createInventoryDatabase(input: InventoryDatabaseInput): InventoryDatabase {
+  const dataset = validateDatasetIdentity(input.dataset);
   const allowedSystems = new Set(input.systems ?? ["ipa", "extipa", "shared", "unclassified"]);
   const knownSources = input.sources ? new Set(input.sources.map(source => source.id)) : null;
   const byId = new Map<string, InventoryEntry>();
@@ -94,6 +99,8 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
   const systemIndex = freezeIndex(bySystem);
 
   return Object.freeze({
+    dataset,
+    unicodeDatabase: input.unicodeDatabase ?? null,
     entryCount: byId.size,
     maxSequenceCodePoints,
     getById(id: string) {

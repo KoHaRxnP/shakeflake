@@ -905,3 +905,6 @@ export type {
   CreateArtifactVerificationReportOptions,
   SignatureTrustState
 } from "./verification-report.js";
+
+
+export { serializeArtifactVerificationReport, deserializeArtifactVerificationReport } from "./verification-report-serialization.js";

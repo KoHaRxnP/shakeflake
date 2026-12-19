@@ -11,7 +11,7 @@
 
 ## Inventory entry
 
-An entry has a stable project identifier, exact Unicode sequence, system membership, broad kind, optional source-backed label, code points, and provenance. The current inventory is a small implementation seed, not a complete IPA/extIPA database.
+An entry has a stable project identifier, exact Unicode sequence, system membership, broad kind, optional source-backed label, code points, and provenance. Parser lexical atoms additionally expose `baseCodePoint`, the scalar value of their single non-combining base. This is Unicode identity metadata only; it does not classify spacing modifier letters or assign phonetic behavior. The current inventory is a small implementation seed, not a complete IPA/extIPA database.
 
 ## Source spans and diagnostics
 

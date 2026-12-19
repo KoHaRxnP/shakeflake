@@ -136,7 +136,7 @@ export function verifyVerificationKeyRegistryHistory(
   for (let index = 0; index < registry.history().length; index++) {
     const event = registry.history()[index]!;
     const eventTime = Date.parse(event.occurredAt);
-    if (!Number.isFinite(eventTime)) issues.push(`Event ${index} has an invalid timestamp.`);
+    if (!Number.isFinite(eventTime)) { issues.push(`Event ${index} has an invalid timestamp.`); continue; }
     else if (eventTime < previousTime) issues.push(`Event ${index} is out of chronological order.`);
     previousTime = eventTime;
     const key = registry.get(event.keyId);

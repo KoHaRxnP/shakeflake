@@ -29,6 +29,29 @@ describe("parser", () => {
     });
   });
 
+  it("preserves leading combining marks as orphan tokens with diagnostics", () => {
+    const expression = parse("̃a");
+    expect(expression.tokens.map((token) => token.kind)).toEqual(["orphan-combining-mark", "lexical-atom"]);
+    expect(expression.tokens[0]).toMatchObject({
+      kind: "orphan-combining-mark", raw: "̃", codePoints: [0x0303],
+      span: { start: 0, end: 1 }
+    });
+    expect(expression.diagnostics).toContainEqual({
+      code: "ORPHAN_COMBINING_MARK",
+      severity: "warning",
+      message: "Combining mark has no preceding lexical atom in the current token stream.",
+      span: { start: 0, end: 1 }
+    });
+    expect(serialize(expression)).toBe("̃a");
+  });
+
+  it("does not attach a combining mark across a boundary", () => {
+    const expression = parse("a ̃");
+    expect(expression.tokens.map((token) => token.kind)).toEqual([
+      "lexical-atom", "boundary", "orphan-combining-mark"
+    ]);
+  });
+
   it("preserves unfamiliar symbols rather than discarding them", () => {
     const expression = parse("[ʘ]");
     expect(expression.tokens.some((token) => token.kind === "lexical-atom" && token.raw === "ʘ")).toBe(true);

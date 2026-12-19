@@ -17,7 +17,7 @@ export interface SegmentAnalysis {
  */
 export function analyze(expression: PhoneticExpression): SegmentAnalysis[] {
   return expression.tokens.map((token) => {
-    if (token.kind !== "segment") {
+    if (token.kind !== "lexical-atom") {
       return { raw: token.raw, inventoryId: null, inventoryMatch: false };
     }
 

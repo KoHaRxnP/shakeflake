@@ -146,6 +146,10 @@ export interface ProvenanceEvidence {
 export interface EnrichedInventoryCandidateAnalysis extends InventoryCandidateAnalysis {
   readonly provenanceEvidence: readonly ProvenanceEvidence[];
   readonly provenanceResolution: "unavailable" | "complete" | "incomplete";
+  /** Acquisition snapshots for sources cited by this inventory record. */
+  readonly sourceSnapshots: readonly import("@shakeflake/data").SourceSnapshotEvidence[];
+  /** Explicit record-to-source reviews for this inventory record. */
+  readonly contentReviews: readonly import("@shakeflake/data").ContentReview[];
   /** null means the inventory database has no Unicode database attached. */
   readonly unicode: import("@shakeflake/data").InventoryUnicodeMatch | null;
   readonly unicodeState: "unavailable" | "not-recorded" | "range-only" | "partially-recorded" | "recorded";
@@ -230,6 +234,10 @@ export function resolveInventoryMatchesEnriched(
         ...candidate,
         provenanceEvidence: Object.freeze(provenanceEvidence),
         provenanceResolution,
+        sourceSnapshots: Object.freeze(candidate.inventoryProvenance.sourceIds.flatMap(sourceId =>
+          database.getSourceSnapshots(sourceId)
+        )),
+        contentReviews: database.getContentReviews(candidate.entry.id),
         unicode,
         unicodeState,
         diacriticInterpretations: interpretations,
@@ -581,6 +589,8 @@ function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifa
           !isPlainRecord(candidate.inventoryProvenance) ||
           !Array.isArray(candidate.phoneticAnnotations) ||
           !Array.isArray(candidate.provenanceEvidence) ||
+          !Array.isArray(candidate.sourceSnapshots) ||
+          !Array.isArray(candidate.contentReviews) ||
           !["unavailable", "complete", "incomplete"].includes(String(candidate.provenanceResolution)) ||
           !["unavailable", "not-recorded", "range-only", "partially-recorded", "recorded"].includes(String(candidate.unicodeState)) ||
           !["unavailable", "not-recorded", "recorded", "not-applicable"].includes(String(candidate.diacriticInterpretationState)) ||
@@ -607,6 +617,23 @@ function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifa
           throw new TypeError("Invalid diacritic interpretation in analysis artifact.");
         }
         assertProvenance(interpretation.provenance);
+      }
+      for (const snapshot of candidate.sourceSnapshots) {
+        if (!isPlainRecord(snapshot) || !isNonEmptyString(snapshot.sourceId) ||
+            !isNonEmptyString(snapshot.sourceUrl) || !isNonEmptyString(snapshot.retrievedAt) ||
+            !Number.isSafeInteger(snapshot.byteLength) || (snapshot.byteLength as number) < 0 ||
+            !/^[0-9a-f]{64}$/.test(String(snapshot.actualSha256)) ||
+            !(snapshot.expectedSha256 === null || /^[0-9a-f]{64}$/.test(String(snapshot.expectedSha256))) ||
+            !["not-checked", "matched", "mismatched"].includes(String(snapshot.integrityStatus))) {
+          throw new TypeError("Invalid source snapshot evidence in analysis artifact.");
+        }
+      }
+      for (const review of candidate.contentReviews) {
+        if (!isPlainRecord(review) || review.recordId !== candidate.entry.id ||
+            !isNonEmptyString(review.sourceId) || !isNonEmptyString(review.locator) ||
+            !["not-reviewed", "supported", "contradicted", "inconclusive"].includes(String(review.status))) {
+          throw new TypeError("Invalid content review evidence in analysis artifact.");
+        }
       }
       for (const evidence of candidate.provenanceEvidence) {
         if (!isPlainRecord(evidence) ||

@@ -52,6 +52,28 @@ describe("parser", () => {
     ]);
   });
 
+  it("records scalar identity without assigning meaning to spacing modifier letters", () => {
+    const expression = parse("aʰ˞");
+    expect(expression.tokens.map((token) => token.raw)).toEqual(["a", "ʰ", "˞"]);
+    expect(expression.tokens.map((token) => token.kind)).toEqual([
+      "lexical-atom", "lexical-atom", "lexical-atom"
+    ]);
+    expect(expression.tokens.map((token) =>
+      token.kind === "lexical-atom" ? token.baseCodePoint : null
+    )).toEqual([0x0061, 0x02B0, 0x02DE]);
+    expect(expression.tokens[1]).toMatchObject({
+      kind: "lexical-atom", base: "ʰ", baseCodePoint: 0x02B0, diacritics: []
+    });
+  });
+
+  it("keeps multi-scalar sequences as separate lexical atoms unless marks attach", () => {
+    const expression = parse("t͡s");
+    expect(expression.tokens.map((token) => token.raw)).toEqual(["t", "͡", "s"]);
+    expect(expression.tokens.every((token) =>
+      token.kind === "lexical-atom" ? Array.from(token.base).length === 1 : true
+    )).toBe(true);
+  });
+
   it("preserves unfamiliar symbols rather than discarding them", () => {
     const expression = parse("[ʘ]");
     expect(expression.tokens.some((token) => token.kind === "lexical-atom" && token.raw === "ʘ")).toBe(true);

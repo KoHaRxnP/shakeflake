@@ -917,3 +917,18 @@ export type {
   SignedArtifactVerificationReport,
   VerificationReportSignatureVerification
 } from "./verification-report-signature.js";
+
+export {
+  createVerificationKeyRegistry,
+  evaluateVerificationKeyTrust,
+  verifySignedArtifactVerificationReportWithRegistry
+} from "./key-registry.js";
+export type {
+  VerificationKeyRecordInput,
+  VerificationKeyRecord,
+  VerificationKeyRegistry,
+  VerificationTrustPolicy,
+  KeyTrustEvaluation,
+  RegistrySignatureVerification,
+  RegistryKeyTrust
+} from "./key-registry.js";

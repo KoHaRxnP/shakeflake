@@ -12,7 +12,11 @@ export interface InventoryDatabaseInput {
 
 export interface InventoryUnicodeMatch {
   readonly entry: InventoryEntry;
+  readonly unicodeVersion: string;
+  readonly sourceUrl: string;
+  readonly sha256: string | null;
   readonly unicodeRecords: readonly ({ readonly codePoint: number; readonly name: string; readonly generalCategory: string } | null)[];
+  readonly codePointResolutions: readonly import("../unicode/database.js").UnicodeCodePointResolution[];
 }
 
 export interface InventorySequenceResolution {
@@ -128,17 +132,23 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     resolveUnicode(entryId: string) {
       const entry = byId.get(entryId);
       if (!entry || !input.unicodeDatabase) return null;
-      return {
+      return Object.freeze({
         entry,
-        unicodeRecords: entry.codePoints.map(codePoint => {
+        unicodeVersion: input.unicodeDatabase.unicodeVersion,
+        sourceUrl: input.unicodeDatabase.sourceUrl,
+        sha256: input.unicodeDatabase.sha256,
+        unicodeRecords: Object.freeze(entry.codePoints.map(codePoint => {
           const record = input.unicodeDatabase!.getByCodePoint(codePoint);
-          return record ? {
+          return record ? Object.freeze({
             codePoint: record.codePoint,
             name: record.name,
             generalCategory: record.generalCategory
-          } : null;
-        })
-      };
+          }) : null;
+        })),
+        codePointResolutions: Object.freeze(entry.codePoints.map(codePoint =>
+          input.unicodeDatabase!.resolveCodePoint(codePoint)
+        ))
+      });
     }
   });
 }

@@ -83,7 +83,7 @@ describe("enriched inventory analysis", () => {
     });
     const entry = {
       id: "fixture.range", sequence: String.fromCodePoint(0x3401),
-      system: "ipa" as const, kind: "symbol" as const, codePoints: [0x3401],
+      system: "ipa" as const, kind: "base-symbol" as const, codePoints: [0x3401],
       provenance: { sourceIds: ["ipa-chart"], status: "unverified" as const }
     };
     const inventory = createInventoryDatabase({ entries: [entry], sources: SOURCES, unicodeDatabase: unicode });

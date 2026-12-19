@@ -49,3 +49,5 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 | Source snapshot integrity evidence | Initial implementation | Computes SHA-256 over acquired raw bytes and records byte length, retrieval metadata, optional independently supplied expected digest, and matched/mismatched/not-checked status. A source URL or registered identity alone never establishes integrity. |
 | Record-to-source content review | Schema and factory implemented | Explicitly records supported, contradicted, inconclusive, or not-reviewed assessments with reviewer, method, timestamp, and locator. No record is marked supported without an explicit review. |
+
+| Inventory source evidence integration | Initial implementation | Inventory databases can attach immutable source snapshots and record-to-source reviews, validate source and record references, enforce digest/status consistency, and query evidence by source or inventory record. Evidence is currently held in memory; durable persistence and inclusion in analysis artifacts/manifests remain future work. |

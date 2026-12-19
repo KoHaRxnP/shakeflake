@@ -17,8 +17,8 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | IPA inventory | Seed only; indexed | Not complete; current entries are explicitly unverified. |
 | IPA diacritics | Semantic schema initial implementation | Source-backed interpretation records; no authoritative data populated. |
 | extIPA inventory | Not implemented | Requires authoritative extIPA source review. |
-| Inventory indexing | Initial implementation | Exact-sequence, code-point, ID, and system indexes; explicit literal-sequence resolution reports unmatched/resolved/ambiguous candidates with optional system filtering. Analyzer scans contiguous token spans and returns all exact matches, including overlaps; it does not mutate tokens or choose a longest match. |
-| Phonetic annotation schema | Initial implementation | Partial descriptions with provenance; no authoritative annotations populated. |
+| Inventory indexing | Initial implementation | Exact-sequence, code-point, ID, and system indexes; explicit literal-sequence resolution reports unmatched/resolved/ambiguous candidates with optional system filtering. Analyzer scans contiguous token spans and returns all exact matches, including overlaps; it does not mutate tokens or choose a longest match. Detailed resolution attaches per-candidate inventory provenance and optional phonetic annotations without resolving ambiguity. |
+| Phonetic annotation schema | Initial implementation | Partial descriptions with provenance; no authoritative annotations populated. Detailed analyzer distinguishes annotation database unavailable from no annotation recorded. |
 | Diacritic application model | Initial implementation | Explicit lexical-atom-indexed attachments, reference validation, and source-order retention; no feature mutation. |
 | Diacritic composition metadata | Initial implementation | Explicit pairwise constraints with provenance; constraints are not automatically enforced. |
 | Phonetic feature analysis | Not implemented | No feature inference is performed. |

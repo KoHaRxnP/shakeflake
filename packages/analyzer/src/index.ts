@@ -866,3 +866,6 @@ export function createAnalysisContext(input: AnalysisContextInput): AnalysisCont
     }
   });
 }
+
+export { signAnalysisArtifact, verifySignedAnalysisArtifact } from "./signature.js";
+export type { SignedAnalysisArtifact, AnalysisArtifactSignatureVerification } from "./signature.js";

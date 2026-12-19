@@ -5,7 +5,7 @@ const record = (line: string) => parseUnicodeDataRecord(line);
 
 describe("UnicodeData parser", () => {
   it("parses the Unicode fields without assigning phonetic meaning", () => {
-    const parsed = record("006E;LATIN SMALL LETTER N;Ll;0;L;;;;;N;;;;");
+    const parsed = record("006E;LATIN SMALL LETTER N;Ll;0;L;;;;;N;;;;;");
     expect(parsed.codePoint).toBe(0x006e);
     expect(parsed.generalCategory).toBe("Ll");
     expect(parsed.canonicalCombiningClass).toBe(0);
@@ -15,8 +15,8 @@ describe("UnicodeData parser", () => {
 
   it("preserves First/Last ranges as ranges instead of expanding them", () => {
     const input = [
-      "3400;<CJK Ideograph Extension A, First>;Lo;0;L;;;;;N;;;;",
-      "4DBF;<CJK Ideograph Extension A, Last>;Lo;0;L;;;;;N;;;;"
+      "3400;<CJK Ideograph Extension A, First>;Lo;0;L;;;;;N;;;;;",
+      "4DBF;<CJK Ideograph Extension A, Last>;Lo;0;L;;;;;N;;;;;"
     ].join("\n");
     const parsed = parseUnicodeDataFile(input);
     expect(parsed.records).toHaveLength(0);
@@ -31,11 +31,11 @@ describe("UnicodeData parser", () => {
 });
 
 describe("Unicode database indexes", () => {
-  const n = record("006E;LATIN SMALL LETTER N;Ll;0;L;;;;;N;;;;");
-  const acute = record("0301;COMBINING ACUTE ACCENT;Mn;230;NSM;;;;;N;;;;");
+  const n = record("006E;LATIN SMALL LETTER N;Ll;0;L;;;;;N;;;;;");
+  const acute = record("0301;COMBINING ACUTE ACCENT;Mn;230;NSM;;;;;N;;;;;");
   const rangeInput = parseUnicodeDataFile([
-    "3400;<CJK Ideograph Extension A, First>;Lo;0;L;;;;;N;;;;",
-    "4DBF;<CJK Ideograph Extension A, Last>;Lo;0;L;;;;;N;;;;"
+    "3400;<CJK Ideograph Extension A, First>;Lo;0;L;;;;;N;;;;;",
+    "4DBF;<CJK Ideograph Extension A, Last>;Lo;0;L;;;;;N;;;;;"
   ].join("\n"));
   const db = createUnicodeDatabase({
     records: [n, acute],

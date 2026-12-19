@@ -34,3 +34,17 @@ code-point join and returns Unicode names/categories as Unicode metadata only.
 It does not derive IPA/extIPA membership, labels, or phonetic features. Multiple
 inventory entries may intentionally share a sequence; lookup therefore returns
 a list rather than assuming a one-to-one mapping.
+
+
+## Phonetic annotations
+
+Phonetic descriptions are separate, provenance-bearing annotations linked to
+inventory entry IDs. The initial schema supports partial consonant and vowel
+descriptions; omitted properties mean "not specified", not a guessed default.
+Annotations require known source IDs, and a `verified` annotation requires a
+source locator. Multiple annotations may refer to one inventory entry so that
+conflicting analyses can be represented rather than silently overwritten.
+
+The current controlled vocabulary is a data-model foundation, not a claim that
+the inventory or feature coverage is complete. No annotations are populated
+automatically from Unicode names, categories, or code-point properties.

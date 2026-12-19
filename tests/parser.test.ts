@@ -25,11 +25,12 @@ describe("parser", () => {
       startTokenIndex: 0,
       endTokenIndex: 2,
       members: [
-        { kind: "token", tokenIndex: 0, raw: "t" },
-        { kind: "token", tokenIndex: 1, raw: "͡" },
-        { kind: "token", tokenIndex: 2, raw: "s" }
+        { kind: "token", tokenIndex: 0, raw: "t", span: { start: 0, end: 1 } },
+        { kind: "token", tokenIndex: 1, raw: "͡", span: { start: 1, end: 2 } },
+        { kind: "token", tokenIndex: 2, raw: "s", span: { start: 2, end: 3 } }
       ],
-      raw: "t͡s"
+      raw: "t͡s",
+      span: { start: 0, end: 3 }
     }]);
     expect(expression.relations).toHaveLength(1);
   });
@@ -71,7 +72,7 @@ describe("parser", () => {
     )).toEqual(["stress-mark", "stress-mark"]);
   });
 
-  it("preserves exact source across the complete syntax tree", () => {
+  it("tracks half-open UTF-16 source spans, including supplementary characters", () => {\n    const expression = parse("[😀t͡s]");\n    expect(expression.tokens.map((token) => token.span)).toEqual([\n      { start: 1, end: 3 }, { start: 3, end: 4 }, { start: 4, end: 5 }\n    ]);\n    expect(expression.syntax.span).toEqual({ start: 1, end: 5 });\n    expect(expression.syntax.children[1].span).toEqual({ start: 3, end: 5 });\n  });\n\n  it("reports dangling tie bars and unmatched delimiters with source spans", () => {\n    const dangling = parse("[t͡]");\n    expect(dangling.diagnostics).toContainEqual({\n      code: "DANGLING_TIE_BAR", severity: "warning",\n      message: "Tie bar is not positioned between two segment tokens in the current structural model.",\n      span: { start: 2, end: 3 }\n    });\n    const unmatched = parse("[abc");\n    expect(unmatched.diagnostics[0]).toMatchObject({\n      code: "UNMATCHED_OPEN_DELIMITER", span: { start: 0, end: 1 }\n    });\n  });\n\n  it("preserves exact source across the complete syntax tree", () => {
     const source = "[ˈt͡sːã˥˩]";
     const expression = parse(source);
     expect(serialize(expression)).toBe(source);

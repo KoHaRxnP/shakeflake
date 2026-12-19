@@ -738,4 +738,37 @@ describe("inventory sequence analysis", () => {
     )).status).toBe("invalid-signature");
   });
 
+
+  it("round-trips signed registry checkpoints as strict durable records", async () => {
+    const {
+      createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
+      serializeVerificationKeyRegistryCheckpoint, deserializeVerificationKeyRegistryCheckpoint,
+      verifyVerificationKeyRegistryCheckpoint
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const keys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const subject = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const registry = createVerificationKeyRegistry([{
+      keyId: "subject", publicKey: subject.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }]);
+    const checkpoint = await createVerificationKeyRegistryCheckpoint(
+      registry, keys.privateKey, "audit-key", { createdAt: "2026-12-19T10:00:00.000Z" }
+    );
+    const serialized = serializeVerificationKeyRegistryCheckpoint(checkpoint);
+    const restored = deserializeVerificationKeyRegistryCheckpoint(serialized);
+    expect(restored).toEqual(checkpoint);
+    expect(Object.isFrozen(restored)).toBe(true);
+    expect(serializeVerificationKeyRegistryCheckpoint(restored)).toBe(serialized);
+    expect((await verifyVerificationKeyRegistryCheckpoint(restored, registry, keys.publicKey)).status).toBe("valid");
+    expect(() => deserializeVerificationKeyRegistryCheckpoint("{")).toThrow(/valid JSON/);
+    expect(() => deserializeVerificationKeyRegistryCheckpoint(JSON.stringify({ ...checkpoint, extra: true })))
+      .toThrow(/Malformed/);
+    expect(() => deserializeVerificationKeyRegistryCheckpoint(JSON.stringify({ ...checkpoint, historyCount: -1 })))
+      .toThrow(/Malformed/);
+  });
+
 });

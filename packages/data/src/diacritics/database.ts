@@ -1,6 +1,7 @@
 import type { DataSource, DatasetIdentity } from "../provenance.js";
 import { validateDatasetIdentity } from "../provenance.js";
 import type { InventoryDatabase } from "../inventory/database.js";
+import { fingerprintDatasetContent } from "../fingerprint.js";
 import type {
   DiacriticAttachment,
   DiacriticCompositionConstraint,
@@ -12,6 +13,7 @@ export interface DiacriticDatabaseInput {
   readonly dataset?: DatasetIdentity;
   readonly inventory: InventoryDatabase;
   readonly sources: readonly DataSource[];
+  fingerprint(): Promise<string>;
 }
 
 export interface DiacriticDatabase {
@@ -74,9 +76,13 @@ export function createDiacriticDatabase(input: DiacriticDatabaseInput): Diacriti
     if (entry.kind !== "diacritic") throw new Error(`Inventory entry ${entry.id} is not classified as a diacritic.`);
     if (!interpretation.meaning.trim()) throw new TypeError(`Diacritic interpretation ${interpretation.id} has an empty meaning.`);
     validateProvenance(interpretation.provenance, sourceIds, `Diacritic interpretation ${interpretation.id}`);
-    byId.set(interpretation.id, interpretation);
+    const snapshot: DiacriticInterpretation = Object.freeze({
+      ...interpretation,
+      provenance: Object.freeze({ ...interpretation.provenance, sourceIds: Object.freeze([...interpretation.provenance.sourceIds]) })
+    });
+    byId.set(interpretation.id, snapshot);
     const linked = byEntry.get(entry.id) ?? [];
-    linked.push(interpretation);
+    linked.push(snapshot);
     byEntry.set(entry.id, linked);
   }
 
@@ -88,6 +94,9 @@ export function createDiacriticDatabase(input: DiacriticDatabaseInput): Diacriti
     interpretationCount: byId.size,
     inventory: input.inventory,
     sources: Object.freeze(input.sources.map(source => Object.freeze({ ...source }))),
+    fingerprint() {
+      return fingerprintDatasetContent([...byId.values()].sort((a, b) => a.id.localeCompare(b.id)));
+    },
     getById: (id: string) => byId.get(id) ?? null,
     findByInventoryEntry: (entryId: string) => entryIndex.get(entryId) ?? []
   });

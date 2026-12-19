@@ -42,7 +42,20 @@ function validateSourceSpans(expression: PhoneticExpression, issues: ValidationI
     }
   }
 
-  for (let index = 1; index < expression.tokens.length; index += 1) {\n    const previous = expression.tokens[index - 1]!;\n    const current = expression.tokens[index]!;\n    if (previous.span.end !== current.span.start) {\n      issues.push({\n        code: "SOURCE_SPAN_MISMATCH", severity: "error",\n        message: "Token spans must be contiguous and cover the complete syntax body.",\n        tokenIndex: index, span: current.span\n      });\n      break;\n    }\n  }\n\n  const { start, end } = expression.syntax.span;
+  for (let index = 1; index < expression.tokens.length; index += 1) {
+    const previous = expression.tokens[index - 1]!;
+    const current = expression.tokens[index]!;
+    if (previous.span.end !== current.span.start) {
+      issues.push({
+        code: "SOURCE_SPAN_MISMATCH", severity: "error",
+        message: "Token spans must be contiguous and cover the complete syntax body.",
+        tokenIndex: index, span: current.span
+      });
+      break;
+    }
+  }
+
+  const { start, end } = expression.syntax.span;
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start ||
       expression.source.slice(start, end) !== expression.syntax.raw) {
     issues.push({

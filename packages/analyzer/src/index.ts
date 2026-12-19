@@ -1,6 +1,7 @@
 import type { PhoneticExpression, SourceSpan } from "@shakeflake/core";
 import { INITIAL_INVENTORY } from "@shakeflake/data";
 import type { DataSource, InventoryDatabase, InventoryEntry, InventorySystem, Provenance } from "@shakeflake/data";
+import { parse } from "@shakeflake/parser";
 
 export interface LexicalAtomAnalysis {
   readonly raw: string;
@@ -330,6 +331,72 @@ export async function createAnalysisArtifact(
   });
 }
 
+
+export type AnalysisArtifactVerification =
+  | { readonly status: "reproduced"; readonly differences: readonly [] }
+  | { readonly status: "not-reproduced"; readonly differences: readonly string[] }
+  | { readonly status: "incompatible"; readonly differences: readonly string[] };
+
+/**
+ * Re-runs parsing and enriched inventory resolution against the supplied
+ * context, then compares the new result and dataset fingerprints with the
+ * stored snapshot. Parser version is caller-declared and must be matched
+ * explicitly; this function never silently assumes version equivalence.
+ */
+export async function verifyAnalysisArtifact(
+  artifact: AnalysisArtifact,
+  context: AnalysisContext,
+  options: { readonly parserVersion: string }
+): Promise<AnalysisArtifactVerification> {
+  assertAnalysisArtifact(artifact);
+  if (!isNonEmptyString(options.parserVersion)) {
+    throw new TypeError("A non-empty runtime parser version is required.");
+  }
+  const differences: string[] = [];
+  if (artifact.record.parser.version !== options.parserVersion) {
+    return {
+      status: "incompatible",
+      differences: ["parser.version"]
+    };
+  }
+
+  const currentManifest = await context.createReproducibilityManifest();
+  const { canonicalizeDatasetContent } = await import("@shakeflake/data");
+  if (canonicalizeDatasetContent(currentManifest) !==
+      canonicalizeDatasetContent(artifact.record.datasets)) {
+    differences.push("datasets.manifest");
+  }
+
+  const parseOptions = artifact.record.parser.options;
+  const parsed = parse(artifact.record.input.source, {
+    notation: artifact.record.parser.notation,
+    ...(typeof parseOptions.requireDelimiters === "boolean"
+      ? { requireDelimiters: parseOptions.requireDelimiters }
+      : {})
+  });
+  const actualInputDigest = await (await import("@shakeflake/data")).fingerprintDatasetContent({
+    source: parsed.source,
+    notation: parsed.notation,
+    options: parseOptions
+  });
+  if (actualInputDigest !== artifact.record.input.sha256) {
+    differences.push("input.digest");
+  }
+
+  const actualResult = {
+    matches: context.resolveEnriched(parsed),
+    diagnostics: parsed.diagnostics,
+    tokenCount: parsed.tokens.length
+  };
+  if (canonicalizeDatasetContent(actualResult) !==
+      canonicalizeDatasetContent(artifact.result)) {
+    differences.push("result");
+  }
+
+  return differences.length === 0
+    ? { status: "reproduced", differences: [] }
+    : { status: "not-reproduced", differences: Object.freeze(differences) };
+}
 
 export interface SerializedAnalysisArtifact {
   readonly format: "shakeflake-analysis-artifact";

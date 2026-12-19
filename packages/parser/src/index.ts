@@ -85,9 +85,13 @@ function tokenize(body: string, bodyOffset: number): PhoneticToken[] {
       flushSegment();
       const token: BoundaryToken = { kind: "boundary", value: character, raw: character, span };
       tokens.push(token);
-    } else {
-      if (segment.length === 0) segmentStart = start;
+    } else if (isCombiningMark(character) && segment.length > 0) {
       segment += character;
+      segmentEnd = offset;
+    } else {
+      flushSegment();
+      segmentStart = start;
+      segment = character;
       segmentEnd = offset;
     }
   }

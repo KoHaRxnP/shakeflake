@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { parse } from "../packages/parser/src/index.js";
+import { createInventoryDatabase } from "../packages/data/src/inventory/database.js";
+import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
+import { SOURCES } from "../packages/data/src/provenance.js";
+import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
+import { resolveInventoryMatches } from "../packages/analyzer/src/index.js";
+
+describe("inventory sequence analysis", () => {
+  const tiedAffricate: InventoryEntry = {
+    ...INITIAL_INVENTORY[0]!,
+    id: "test.t-tie-s",
+    sequence: "t͡s",
+    codePoints: [0x74, 0x0361, 0x73]
+  };
+
+  it("resolves a registered multi-token sequence without merging parser tokens", () => {
+    const database = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY, tiedAffricate],
+      sources: SOURCES
+    });
+    const expression = parse("t͡s");
+    const before = expression.tokens.map(token => token.raw);
+    const matches = resolveInventoryMatches(expression, database);
+
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({
+      sequence: "t͡s",
+      startTokenIndex: 0,
+      endTokenIndex: 2,
+      span: { start: 0, end: 3 },
+      status: "resolved",
+      candidates: [{ id: "test.t-tie-s" }]
+    });
+    expect(expression.tokens.map(token => token.raw)).toEqual(before);
+  });
+
+  it("returns all overlapping exact matches instead of choosing the longest", () => {
+    const short: InventoryEntry = {
+      ...INITIAL_INVENTORY[0]!,
+      id: "test.t",
+      sequence: "t",
+      codePoints: [0x74]
+    };
+    const database = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY, short, tiedAffricate],
+      sources: SOURCES
+    });
+    const matches = resolveInventoryMatches(parse("t͡s"), database);
+    expect(matches.map(match => match.sequence)).toContain("t");
+    expect(matches.map(match => match.sequence)).toContain("t͡s");
+  });
+
+  it("keeps duplicate system membership ambiguous and supports explicit filtering", () => {
+    const shared: InventoryEntry = {
+      ...tiedAffricate,
+      id: "test.shared-t-tie-s",
+      system: "shared"
+    };
+    const database = createInventoryDatabase({
+      entries: [tiedAffricate, shared],
+      sources: SOURCES
+    });
+    expect(resolveInventoryMatches(parse("t͡s"), database)[0]?.status).toBe("ambiguous");
+    expect(resolveInventoryMatches(parse("t͡s"), database, ["ipa"])[0]?.status).toBe("resolved");
+  });
+
+  it("does not match across source gaps or perform normalization", () => {
+    const database = createInventoryDatabase({
+      entries: [tiedAffricate],
+      sources: SOURCES
+    });
+    expect(resolveInventoryMatches(parse("t͡ s"), database)).toEqual([]);
+    expect(resolveInventoryMatches(parse("t͡s"), database)).toHaveLength(1);
+    expect(resolveInventoryMatches(parse("t͡s"), database)).toEqual(
+      resolveInventoryMatches(parse("t͡s"), database)
+    );
+  });
+
+  it("returns no matches for an empty inventory", () => {
+    const database = createInventoryDatabase({ entries: [], sources: SOURCES });
+    expect(database.maxSequenceCodePoints).toBe(0);
+    expect(resolveInventoryMatches(parse("abc"), database)).toEqual([]);
+  });
+});

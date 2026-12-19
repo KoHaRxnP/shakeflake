@@ -5,7 +5,7 @@ import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
 import { createPhoneticAnnotationDatabase } from "../packages/data/src/phonetics/database.js";
 import { SOURCES } from "../packages/data/src/provenance.js";
 import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
-import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, deserializeAnalysisArtifact, resolveInventoryMatches, serializeAnalysisArtifact } from "../packages/analyzer/src/index.js";
+import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, deserializeAnalysisArtifact, resolveInventoryMatches, serializeAnalysisArtifact, verifyAnalysisArtifact } from "../packages/analyzer/src/index.js";
 
 describe("inventory sequence analysis", () => {
   const tiedAffricate: InventoryEntry = {
@@ -283,6 +283,44 @@ describe("inventory sequence analysis", () => {
     expect(Object.isFrozen(restored)).toBe(true);
     expect(Object.isFrozen(restored.record)).toBe(true);
     expect(Object.isFrozen(restored.result.matches)).toBe(true);
+  });
+
+  it("reproduces a stored artifact against the same parser and dataset context", async () => {
+    const database = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY],
+      sources: SOURCES,
+      dataset: { id: "shakeflake.seed-inventory", version: "0.1.0", schemaVersion: "1" }
+    });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
+      parserVersion: "0.1.0",
+      parseOptions: { notation: "ipa" }
+    });
+    // notation is represented separately in the record; remove it from parser options.
+    const normalizedArtifact = {
+      ...artifact,
+      record: {
+        ...artifact.record,
+        parser: { ...artifact.record.parser, options: {} }
+      }
+    };
+    const { fingerprintDatasetContent } = await import("../packages/data/src/fingerprint.js");
+    const digest = await fingerprintDatasetContent({
+      source: normalizedArtifact.record.input.source,
+      notation: normalizedArtifact.record.parser.notation,
+      options: normalizedArtifact.record.parser.options
+    });
+    const validArtifact = {
+      ...normalizedArtifact,
+      record: {
+        ...normalizedArtifact.record,
+        input: { ...normalizedArtifact.record.input, sha256: digest }
+      }
+    };
+    expect(await verifyAnalysisArtifact(validArtifact, context, { parserVersion: "0.1.0" }))
+      .toEqual({ status: "reproduced", differences: [] });
+    expect(await verifyAnalysisArtifact(validArtifact, context, { parserVersion: "0.2.0" }))
+      .toEqual({ status: "incompatible", differences: ["parser.version"] });
   });
 
   it("returns no matches for an empty inventory", () => {

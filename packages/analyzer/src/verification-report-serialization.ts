@@ -1,4 +1,4 @@
-import { fingerprintDatasetContent } from "@shakeflake/data";
+import { canonicalizeDatasetContent, fingerprintDatasetContent } from "@shakeflake/data";
 import type { ArtifactVerificationReport } from "./verification-report.js";
 
 export interface VerificationReportEnvelope {

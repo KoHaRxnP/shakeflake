@@ -128,3 +128,149 @@ export async function verifySignedArtifactVerificationReportWithRegistry(
   if (trust.status === "unknown" && policy.requireTrusted !== false) return { status: "trust-unknown", keyId, trust };
   return { status: "valid", keyId, report: cryptographic.report, trust };
 }
+
+
+interface PersistedVerificationKeyRecord {
+  readonly keyId: string;
+  readonly algorithm: "ECDSA-P256";
+  readonly publicKeySpki: string;
+  readonly trust: RegistryKeyTrust;
+  readonly validFrom: string | null;
+  readonly validUntil: string | null;
+  readonly revokedAt: string | null;
+  readonly trustBeforeRevocation: "trusted" | "unknown" | "untrusted" | null;
+  readonly revocationReason: string | null;
+}
+interface VerificationKeyRegistryEnvelope {
+  readonly format: "shakeflake-verification-key-registry";
+  readonly formatVersion: 1;
+  readonly records: readonly PersistedVerificationKeyRecord[];
+  readonly integrity: string;
+}
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+function base64UrlDecode(value: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new TypeError("Invalid base64url public key.");
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base64 + "=".repeat((4 - base64.length % 4) % 4));
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+function canonicalRegistryPayload(records: readonly PersistedVerificationKeyRecord[]): string {
+  return JSON.stringify([...records].sort((a, b) => a.keyId.localeCompare(b.keyId)));
+}
+async function digestText(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return "sha256:" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Export a registry snapshot. Public keys must be exportable; private keys are never accepted or serialized. */
+export async function serializeVerificationKeyRegistry(registry: VerificationKeyRegistry): Promise<string> {
+  const records: PersistedVerificationKeyRecord[] = [];
+  for (const record of registry.list()) {
+    let spki: ArrayBuffer;
+    try {
+      spki = await crypto.subtle.exportKey("spki", record.publicKey);
+    } catch {
+      throw new TypeError(`Public key '${record.keyId}' is not exportable; registry persistence requires an exportable public key.`);
+    }
+    records.push(Object.freeze({
+      keyId: record.keyId, algorithm: "ECDSA-P256",
+      publicKeySpki: base64UrlEncode(new Uint8Array(spki)),
+      trust: record.trust, validFrom: record.validFrom, validUntil: record.validUntil,
+      revokedAt: record.revokedAt, trustBeforeRevocation: record.trustBeforeRevocation,
+      revocationReason: record.revocationReason
+    }));
+  }
+  records.sort((a, b) => a.keyId.localeCompare(b.keyId));
+  const payload = canonicalRegistryPayload(records);
+  const envelope: VerificationKeyRegistryEnvelope = {
+    format: "shakeflake-verification-key-registry",
+    formatVersion: 1,
+    records,
+    integrity: await digestText(payload)
+  };
+  return JSON.stringify(envelope);
+}
+
+/** Restore public keys from a validated registry snapshot. Restored keys have verify-only usage. */
+export async function deserializeVerificationKeyRegistry(serialized: string): Promise<VerificationKeyRegistry> {
+  let value: unknown;
+  try { value = JSON.parse(serialized); }
+  catch { throw new TypeError("Verification key registry must be valid JSON."); }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Invalid verification key registry envelope.");
+  const envelope = value as Record<string, unknown>;
+  if (envelope.format !== "shakeflake-verification-key-registry" || envelope.formatVersion !== 1) {
+    throw new TypeError("Unsupported verification key registry format or version.");
+  }
+  if (!Array.isArray(envelope.records) || typeof envelope.integrity !== "string" ||
+      Object.keys(envelope).sort().join(",") !== "format,formatVersion,integrity,records") {
+    throw new TypeError("Malformed verification key registry envelope.");
+  }
+  const persisted = envelope.records as PersistedVerificationKeyRecord[];
+  const ids = new Set<string>();
+  for (const item of persisted) {
+    if (!item || typeof item !== "object" || item.algorithm !== "ECDSA-P256" ||
+        typeof item.keyId !== "string" || !item.keyId.trim() || ids.has(item.keyId) ||
+        typeof item.publicKeySpki !== "string" ||
+        !["trusted", "unknown", "untrusted", "revoked"].includes(item.trust)) {
+      throw new TypeError("Malformed or duplicate verification key record.");
+    }
+    ids.add(item.keyId);
+  }
+  const expected = await digestText(canonicalRegistryPayload(persisted));
+  if (expected !== envelope.integrity) throw new Error("Verification key registry integrity check failed.");
+  const inputs: VerificationKeyRecordInput[] = [];
+  for (const item of persisted) {
+    const publicKey = await crypto.subtle.importKey(
+      "spki", base64UrlDecode(item.publicKeySpki),
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["verify"]
+    );
+    inputs.push({
+      keyId: item.keyId, publicKey, trust: item.trust,
+      ...(item.validFrom ? { validFrom: item.validFrom } : {}),
+      ...(item.validUntil ? { validUntil: item.validUntil } : {}),
+      ...(item.revokedAt ? { revokedAt: item.revokedAt } : {}),
+      ...(item.trustBeforeRevocation ? { trustBeforeRevocation: item.trustBeforeRevocation } : {}),
+      ...(item.revocationReason ? { revocationReason: item.revocationReason } : {})
+    });
+  }
+  return createVerificationKeyRegistry(inputs);
+}
+
+/** Return a new registry snapshot with the old key revoked and its replacement added. */
+export function rotateVerificationKey(
+  registry: VerificationKeyRegistry,
+  oldKeyId: string,
+  replacement: VerificationKeyRecordInput,
+  options: { readonly rotatedAt: string; readonly reason?: string }
+): VerificationKeyRegistry {
+  const old = registry.get(oldKeyId);
+  if (!old) throw new Error(`Cannot rotate unknown key: ${oldKeyId}`);
+  if (oldKeyId === replacement.keyId || registry.has(replacement.keyId)) {
+    throw new Error("Replacement key ID must be new and unique.");
+  }
+  const rotatedAt = timestamp(options.rotatedAt, "rotatedAt");
+  const retained: VerificationKeyRecordInput[] = registry.list()
+    .filter(record => record.keyId !== oldKeyId)
+    .map(record => ({
+      keyId: record.keyId, publicKey: record.publicKey, trust: record.trust,
+      ...(record.validFrom ? { validFrom: record.validFrom } : {}),
+      ...(record.validUntil ? { validUntil: record.validUntil } : {}),
+      ...(record.revokedAt ? { revokedAt: record.revokedAt } : {}),
+      ...(record.trustBeforeRevocation ? { trustBeforeRevocation: record.trustBeforeRevocation } : {}),
+      ...(record.revocationReason ? { revocationReason: record.revocationReason } : {})
+    }));
+  retained.push({
+    keyId: old.keyId, publicKey: old.publicKey, trust: "revoked",
+    ...(old.validFrom ? { validFrom: old.validFrom } : {}),
+    ...(old.validUntil ? { validUntil: old.validUntil } : {}),
+    revokedAt: rotatedAt,
+    trustBeforeRevocation: old.trust === "revoked" ? old.trustBeforeRevocation ?? "unknown" : old.trust,
+    revocationReason: options.reason ?? "Superseded by key rotation."
+  });
+  retained.push(replacement);
+  return createVerificationKeyRegistry(retained);
+}

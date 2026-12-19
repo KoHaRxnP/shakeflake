@@ -42,6 +42,34 @@ function validateSourceSpans(expression: PhoneticExpression, issues: ValidationI
     }
   }
 
+  if (expression.tokens.map((token) => token.raw).join("") !== expression.syntax.raw) {
+    issues.push({
+      code: "AST_INCONSISTENT", severity: "error",
+      message: "The syntax-tree body must equal the concatenated raw token stream.",
+      span: expression.syntax.span
+    });
+  }
+
+  if (expression.tokens.length > 0) {
+    const firstToken = expression.tokens[0]!;
+    const lastToken = expression.tokens[expression.tokens.length - 1]!;
+    if (firstToken.span.start !== expression.syntax.span.start ||
+        lastToken.span.end !== expression.syntax.span.end) {
+      issues.push({
+        code: "SOURCE_SPAN_MISMATCH", severity: "error",
+        message: "Token spans must cover the complete syntax body.",
+        span: expression.syntax.span
+      });
+    }
+  } else if (expression.syntax.raw.length !== 0 ||
+             expression.syntax.span.start !== expression.syntax.span.end) {
+    issues.push({
+      code: "AST_INCONSISTENT", severity: "error",
+      message: "An expression without tokens must have an empty syntax body.",
+      span: expression.syntax.span
+    });
+  }
+
   for (let index = 1; index < expression.tokens.length; index += 1) {
     const previous = expression.tokens[index - 1]!;
     const current = expression.tokens[index]!;

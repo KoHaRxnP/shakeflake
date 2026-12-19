@@ -82,7 +82,7 @@ export function createDiacriticDatabase(input: DiacriticDatabaseInput): Diacriti
   return Object.freeze({
     interpretationCount: byId.size,
     inventory: input.inventory,
-    sources: Object.freeze([...input.sources]),
+    sources: Object.freeze(input.sources.map(source => Object.freeze({ ...source }))),
     getById: (id: string) => byId.get(id) ?? null,
     findByInventoryEntry: (entryId: string) => entryIndex.get(entryId) ?? []
   });

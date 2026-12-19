@@ -15,10 +15,19 @@ export interface InventoryUnicodeMatch {
   readonly unicodeRecords: readonly ({ readonly codePoint: number; readonly name: string; readonly generalCategory: string } | null)[];
 }
 
+export interface InventorySequenceResolution {
+  readonly sequence: string;
+  readonly codePoints: readonly number[];
+  readonly candidates: readonly InventoryEntry[];
+  readonly status: "unmatched" | "resolved" | "ambiguous";
+}
+
 export interface InventoryDatabase {
   readonly entryCount: number;
   getById(id: string): InventoryEntry | null;
   findBySequence(sequence: string): readonly InventoryEntry[];
+  /** Exact literal-sequence lookup; multiple system memberships remain explicitly ambiguous. */
+  resolveSequence(sequence: string, systems?: readonly InventorySystem[]): InventorySequenceResolution;
   findByCodePoint(codePoint: number): readonly InventoryEntry[];
   findBySystem(system: InventorySystem): readonly InventoryEntry[];
   resolveUnicode(entryId: string): InventoryUnicodeMatch | null;
@@ -83,6 +92,24 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     },
     findBySequence(sequence: string) {
       return sequenceIndex.get(sequence) ?? [];
+    },
+    resolveSequence(sequence: string, systems?: readonly InventorySystem[]) {
+      if (typeof sequence !== "string" || sequence.length === 0) {
+        throw new TypeError("Inventory sequence resolution requires a non-empty string.");
+      }
+      const allowed = systems === undefined ? null : new Set(systems);
+      if (allowed && [...allowed].some(system => !allowedSystems.has(system))) {
+        throw new Error("Inventory sequence resolution requested an unsupported system.");
+      }
+      const candidates = (sequenceIndex.get(sequence) ?? [])
+        .filter(entry => !allowed || allowed.has(entry.system));
+      return Object.freeze({
+        sequence,
+        codePoints: Object.freeze(codePointsOf(sequence)),
+        candidates: Object.freeze(candidates),
+        status: candidates.length === 0 ? "unmatched" as const
+          : candidates.length === 1 ? "resolved" as const : "ambiguous" as const
+      });
     },
     findByCodePoint(codePoint: number) {
       if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) {

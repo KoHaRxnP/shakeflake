@@ -36,3 +36,5 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Analysis dependency consistency | Initial implementation | Phonetic and diacritic databases expose their bound inventory instance and captured source registry. Analysis-context construction rejects mismatched inventory instances and conflicting/missing source metadata when a context registry is supplied. Semantic equivalence across separately constructed databases is not inferred. |
+
+| Dataset identity and analysis manifest | Initial implementation | Optional caller-declared IDs/versions/schema versions are exposed by immutable database metadata. Analysis contexts expose a frozen manifest with record counts, Unicode source metadata, filters, and source IDs. Identity coverage is explicitly partial when any included database lacks a declared identity; identities are not content hashes. |

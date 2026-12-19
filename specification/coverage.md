@@ -19,7 +19,7 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | extIPA inventory | Not implemented | Requires authoritative extIPA source review. |
 | Inventory indexing | Initial implementation | Exact-sequence, code-point, ID, and system indexes. |
 | Phonetic annotation schema | Initial implementation | Partial descriptions with provenance; no authoritative annotations populated. |
-| Diacritic application model | Initial implementation | Explicit segment attachments, reference validation, and source-order retention; no feature mutation. |
+| Diacritic application model | Initial implementation | Explicit lexical-atom-indexed attachments, reference validation, and source-order retention; no feature mutation. |
 | Diacritic composition metadata | Initial implementation | Explicit pairwise constraints with provenance; constraints are not automatically enforced. |
 | Phonetic feature analysis | Not implemented | No feature inference is performed. |
 | Diacritic application engine | Not implemented | No automatic phonetic effects or feature changes. |

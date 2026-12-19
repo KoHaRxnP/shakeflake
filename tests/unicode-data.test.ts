@@ -87,6 +87,17 @@ describe("Unicode database indexes", () => {
     })).toThrow(/ranges overlap/);
   });
 
+  it("fingerprints canonical Unicode records and ranges", async () => {
+    const reordered = createUnicodeDatabase({
+      records: [acute, n],
+      ranges: rangeInput.ranges,
+      unicodeVersion: "16.0.0",
+      sourceUrl: "https://www.unicode.org/Public/16.0.0/ucd/UnicodeData.txt"
+    });
+    expect(await db.fingerprint()).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(await db.fingerprint()).toBe(await reordered.fingerprint());
+  });
+
   it("rejects invalid query values", () => {
     expect(() => db.getByCodePoint(-1)).toThrow(RangeError);
     expect(() => db.findByCanonicalCombiningClass(256)).toThrow(RangeError);

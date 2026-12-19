@@ -30,3 +30,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Provenance evidence resolution | Initial implementation | Enriched candidates can resolve source IDs for inventory, phonetic annotation, and diacritic interpretation records against an optional registry. Unresolved IDs are retained; this does not independently verify source claims. |
+
+
+| Reusable analysis context | Initial implementation | A context facade reuses constructed inventory/annotation databases and exposes basic, detailed, and enriched resolution methods with explicit per-call system-filter overrides. It does not independently validate or rebuild supplied databases. |

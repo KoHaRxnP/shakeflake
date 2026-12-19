@@ -10,7 +10,8 @@ This document is the source of truth for what Shakeflake currently claims to sup
 | Grapheme segmentation | Implemented with runtime support | Uses Intl.Segmenter; fallback is intentionally conservative. |
 | Loss-preserving source retention | Initial implementation | Serializer returns the original source. |
 | Structural tokenization | Initial implementation | Explicit tie-bar, length-mark, tone-symbol, and stress-mark tokens; lexical only, not semantic. |
-| Structural relations and groups | Initial implementation | Adjacent tie-bar relations and contiguous tone-symbol runs; no phonological interpretation. |\n| Parser diagnostics | Initial implementation | Source-located warnings for dangling tie bars and unmatched outer delimiters; not a complete grammar validator. |
+| Structural relations and groups | Initial implementation | Adjacent tie-bar relations and contiguous tone-symbol runs; no phonological interpretation. |
+| Parser diagnostics | Initial implementation | Source-located warnings for dangling tie bars and unmatched outer delimiters; not a complete grammar validator. |
 | Syntax tree | Initial implementation | Groups tie-bar chains and tone-symbol runs; tokens and nodes retain half-open UTF-16 source spans and raw source. |
 | IPA inventory | Seed only; indexed | Not complete; current entries are explicitly unverified. |
 | IPA diacritics | Semantic schema initial implementation | Source-backed interpretation records; no authoritative data populated. |

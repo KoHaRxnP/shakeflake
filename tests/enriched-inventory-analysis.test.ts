@@ -39,7 +39,7 @@ describe("enriched inventory analysis", () => {
       kind: "diacritic" as const, codePoints: [0x78],
       provenance: { sourceIds: ["ipa-chart", "missing-source"], status: "unverified" as const }
     };
-    const inventory = createInventoryDatabase({ entries: [mark], sources: SOURCES });
+    const inventory = createInventoryDatabase({ entries: [mark] });
     const interpretation = {
       id: "fixture.interpretation", inventoryEntryId: mark.id,
       targetScope: "unspecified" as const, operation: "other" as const,

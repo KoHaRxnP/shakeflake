@@ -44,7 +44,11 @@ function makeLexicalAtom(raw: string, span: SourceSpan): LexicalAtom {
       diacritics.push({ text: scalar, codePoints: [scalar.codePointAt(0)!] });
     } else baseScalars.push(scalar);
   }
-  return { kind: "lexical-atom", base: baseScalars.join(""), diacritics, raw, span };
+  const base = baseScalars.join("");
+  return {
+    kind: "lexical-atom", base, baseCodePoint: base.codePointAt(0)!,
+    diacritics, raw, span
+  };
 }
 
 function tokenize(body: string, bodyOffset: number): PhoneticToken[] {

@@ -305,6 +305,14 @@ describe("inventory sequence analysis", () => {
     })).toEqual({ status: "incompatible", differences: ["runtime.analyzerVersion"] });
     expect(await verifyAnalysisArtifact(artifact, context, { parserVersion: "0.2.0", runtime }))
       .toEqual({ status: "incompatible", differences: ["parser.version"] });
+    const changedDatabase = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY, tiedAffricate],
+      sources: SOURCES,
+      dataset: { id: "shakeflake.seed-inventory", version: "0.1.0", schemaVersion: "1" }
+    });
+    const changedContext = createAnalysisContext({ inventory: changedDatabase, sources: SOURCES });
+    expect(await verifyAnalysisArtifact(artifact, changedContext, { parserVersion: "0.1.0", runtime }))
+      .toEqual({ status: "not-reproduced", differences: ["datasets.manifest"] });
     const legacyArtifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
       parserVersion: "0.1.0"
     });

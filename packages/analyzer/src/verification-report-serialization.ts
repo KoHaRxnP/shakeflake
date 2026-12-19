@@ -47,6 +47,20 @@ function validateReport(value: unknown): asserts value is ArtifactVerificationRe
     throw new TypeError("Inconsistent verification report signature evidence.");
   }
   const analysisStatus = value.analysis.status;
+  const expectedOverall = analysisStatus === "incompatible"
+    ? "incompatible"
+    : analysisStatus === "not-reproduced" || signature.cryptographicStatus === "invalid" ||
+      signature.keyTrust === "revoked" || signature.keyTrust === "untrusted" ||
+      value.sourceEvidence.status === "conflicted"
+      ? "failed"
+      : analysisStatus === "reproduced" && signature.cryptographicStatus === "valid" &&
+        signature.keyTrust === "trusted" && value.sourceEvidence.status === "supported" &&
+        value.sourceEvidence.completeness === "complete"
+        ? "verified"
+        : "partially-verified";
+  if (value.overallStatus !== expectedOverall) {
+    throw new TypeError("Verification report overall status is inconsistent with its evidence.");
+  }
   if (value.overallStatus === "incompatible" && analysisStatus !== "incompatible") {
     throw new TypeError("Verification report overall status conflicts with analysis status.");
   }
@@ -90,7 +104,7 @@ export async function deserializeArtifactVerificationReport(serialized: string):
   let parsed: unknown;
   try { parsed = JSON.parse(serialized); }
   catch { throw new TypeError("Shakeflake verification report must be valid JSON."); }
-  if (!isRecord(parsed) || parsed.format !== "shakeflake-verification-report" || parsed.formatVersion !== 1) {
+  if (!isRecord(parsed) || Object.keys(parsed).sort().join(",") !== "format,formatVersion,integrity,payload" || parsed.format !== "shakeflake-verification-report" || parsed.formatVersion !== 1) {
     throw new TypeError("Unsupported or invalid Shakeflake verification report envelope.");
   }
   if (typeof parsed.integrity !== "string" || !/^sha256:[0-9a-f]{64}$/.test(parsed.integrity)) {

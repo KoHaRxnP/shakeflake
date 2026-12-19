@@ -507,6 +507,10 @@ export async function createVerificationKeyRegistryCheckpoint(
     throw new TypeError("Checkpoint signing requires an ECDSA P-256 private key with sign usage.");
   }
   if (typeof signerKeyId !== "string" || !signerKeyId.trim()) throw new TypeError("Checkpoint signer key ID must be non-empty.");
+  const historyVerification = verifyVerificationKeyRegistryHistory(registry);
+  if (historyVerification.status !== "valid") {
+    throw new Error("Cannot checkpoint a registry with inconsistent lifecycle history.");
+  }
   const createdAt = timestamp(options.createdAt, "createdAt");
   const previous = options.previousCheckpointDigest ?? null;
   if (previous !== null && !/^sha256:[0-9a-f]{64}$/.test(previous)) {
@@ -556,15 +560,15 @@ export async function verifyVerificationKeyRegistryCheckpoint(
   timestamp(checkpoint.createdAt, "checkpoint.createdAt");
   validatePublicKey(publicKey);
   const checkpointDigest = await digestText(checkpointDigestPayload(checkpoint));
-  if (options.expectedPreviousCheckpointDigest !== undefined &&
-      checkpoint.previousCheckpointDigest !== options.expectedPreviousCheckpointDigest) {
-    return { status: "chain-mismatch", checkpointDigest };
-  }
   const valid = await crypto.subtle.verify(
     { name: "ECDSA", hash: "SHA-256" }, publicKey,
     base64UrlDecode(checkpoint.signature), new TextEncoder().encode(checkpointPayload(checkpoint))
   );
   if (!valid) return { status: "invalid-signature", checkpointDigest };
+  if (options.expectedPreviousCheckpointDigest !== undefined &&
+      checkpoint.previousCheckpointDigest !== options.expectedPreviousCheckpointDigest) {
+    return { status: "chain-mismatch", checkpointDigest };
+  }
   const serializedRegistry = await serializeVerificationKeyRegistry(registry);
   const registryDigest = await digestText(serializedRegistry);
   if (checkpoint.registryDigest !== registryDigest || checkpoint.historyCount !== registry.history().length) {

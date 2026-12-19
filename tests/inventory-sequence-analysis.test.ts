@@ -5,7 +5,7 @@ import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
 import { createPhoneticAnnotationDatabase } from "../packages/data/src/phonetics/database.js";
 import { SOURCES } from "../packages/data/src/provenance.js";
 import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
-import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, deserializeAnalysisArtifact, deserializeArtifactVerificationReport, resolveInventoryMatches, serializeAnalysisArtifact, serializeArtifactVerificationReport, verifyAnalysisArtifact } from "../packages/analyzer/src/index.js";
+import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, deserializeAnalysisArtifact, deserializeArtifactVerificationReport, resolveInventoryMatches, serializeAnalysisArtifact, serializeArtifactVerificationReport, signArtifactVerificationReport, verifySignedArtifactVerificationReport, verifyAnalysisArtifact } from "../packages/analyzer/src/index.js";
 
 describe("inventory sequence analysis", () => {
   const tiedAffricate: InventoryEntry = {
@@ -472,6 +472,30 @@ describe("inventory sequence analysis", () => {
     changed.payload.verifierVersion = "tampered";
     await expect(deserializeArtifactVerificationReport(JSON.stringify(changed)))
       .rejects.toThrow(/integrity check/);
+  });
+
+  it("signs verification reports independently and verifies before parsing payload", async () => {
+    const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
+      parserVersion: "0.1.0"
+    });
+    const { createArtifactVerificationReport } = await import("../packages/analyzer/src/verification-report.js");
+    const report = await createArtifactVerificationReport(artifact, context, {
+      parserVersion: "0.1.0", verifierVersion: "0.1.0",
+      verifiedAt: "2026-12-19T00:00:00.000Z"
+    });
+    const keys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const signed = await signArtifactVerificationReport(report, keys.privateKey, "report-key-1");
+    const verified = await verifySignedArtifactVerificationReport(signed, keys.publicKey);
+    expect(verified.status).toBe("valid");
+    if (verified.status === "valid") expect(verified.report).toEqual(report);
+    expect(signed.signature.keyId).toBe("report-key-1");
+    const changed = { ...signed, report: signed.report + " " };
+    expect(await verifySignedArtifactVerificationReport(changed, keys.publicKey))
+      .toMatchObject({ status: "invalid", keyId: "report-key-1" });
   });
 
 });

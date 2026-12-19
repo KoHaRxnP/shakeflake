@@ -459,6 +459,13 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function isRuntimeIdentity(value: unknown): value is AnalysisRuntimeIdentity {
+  return isPlainRecord(value) &&
+    isNonEmptyString(value.analyzerVersion) &&
+    isNonEmptyString(value.coreVersion) &&
+    isNonEmptyString(value.dataVersion);
+}
+
 function assertProvenance(value: unknown): asserts value is Provenance {
   if (!isPlainRecord(value) || !Array.isArray(value.sourceIds) ||
       !value.sourceIds.every(isNonEmptyString) ||
@@ -533,9 +540,7 @@ function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifa
       !isNonEmptyString(value.record.parser.version) ||
       !["ipa", "extipa", "unknown"].includes(String(value.record.parser.notation)) ||
       !isPlainRecord(value.record.parser.options) ||
-      (value.record.runtime !== undefined && (!isPlainRecord(value.record.runtime) ||
-        !["analyzerVersion", "coreVersion", "dataVersion"].every(key =>
-          isNonEmptyString(value.record.runtime[key])))) ||
+      (value.record.runtime !== undefined && !isRuntimeIdentity(value.record.runtime)) ||
       !Object.entries(value.record.parser.options).every(([key, item]) =>
         key.trim().length > 0 && (item === null || typeof item === "string" ||
           typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)))) ||

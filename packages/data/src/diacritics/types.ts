@@ -19,7 +19,7 @@ export interface DiacriticInterpretation {
 
 /**
  * An attachment records an explicitly selected interpretation at a segment
- * position. It is an annotation/plan, not an instruction to mutate features.
+ * position. Until a source-backed phonetic segmentation layer exists, the\n * index refers to the parser's provisional lexical atom, not a phoneme claim.\n * It is an annotation/plan, not an instruction to mutate features.
  */
 export interface DiacriticAttachment {
   readonly id: string;

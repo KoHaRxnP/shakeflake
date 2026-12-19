@@ -9,7 +9,6 @@ export interface PhoneticAnnotationDatabaseInput {
   readonly dataset?: DatasetIdentity;
   readonly inventory: InventoryDatabase;
   readonly sources: readonly DataSource[];
-  fingerprint(): Promise<string>;
 }
 
 export interface PhoneticAnnotationDatabase {
@@ -19,6 +18,7 @@ export interface PhoneticAnnotationDatabase {
   readonly inventory: InventoryDatabase;
   /** Immutable snapshot of the source registry used during construction. */
   readonly sources: readonly DataSource[];
+  fingerprint(): Promise<string>;
   getById(id: string): PhoneticAnnotation | null;
   findByInventoryEntry(entryId: string): readonly PhoneticAnnotation[];
 }

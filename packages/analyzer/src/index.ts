@@ -908,3 +908,12 @@ export type {
 
 
 export { serializeArtifactVerificationReport, deserializeArtifactVerificationReport } from "./verification-report-serialization.js";
+
+export {
+  signArtifactVerificationReport,
+  verifySignedArtifactVerificationReport
+} from "./verification-report-signature.js";
+export type {
+  SignedArtifactVerificationReport,
+  VerificationReportSignatureVerification
+} from "./verification-report-signature.js";

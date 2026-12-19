@@ -25,13 +25,13 @@ Serialization / explicit normalization
 
 ## Required boundaries
 
-- Tokenization emits one provisional lexical atom per non-combining base scalar and attaches following Unicode combining marks to that atom. The legacy token kind is named `segment`, but this is not a phonological segmentation claim. Spacing modifier letters and multi-scalar phonetic units require later source-backed interpretation.
+- Tokenization emits one `lexical-atom` per non-combining base scalar and attaches following Unicode combining marks to that atom. The token kind is `lexical-atom`; it does not claim phonological segmentation. Spacing modifier letters and multi-scalar phonetic units require later source-backed interpretation.
 - The syntax tree groups only explicit lexical patterns: adjacent tie-bar chains and consecutive tone-symbol runs.
 - Tokens and syntax-tree nodes retain half-open source spans and exact raw source. Offsets are measured in UTF-16 code units against the original JavaScript string; the outer delimiter characters are included in the coordinate space. Nodes do not replace or merge the underlying token stream.
 - The parser emits conservative, source-located warnings for dangling tie bars and unmatched outer delimiters. The validator additionally checks that AST children cover the token stream exactly once, grouped nodes have the expected lexical shape, and token/node spans map back to the exact source. These checks do not claim full grammar validation.
-- A tie-bar cluster is emitted only for a contiguous segment–tie-bar–segment chain. Dangling or interrupted markers remain individual nodes.
+- A tie-bar cluster is emitted only for a contiguous lexical-atom–tie-bar–lexical-atom chain. Dangling or interrupted markers remain individual nodes.
 - A tone-symbol run is a contiguous lexical run. It does not claim a rising, falling, level, or other phonological contour.
-- Combining marks not recognized as standalone structural syntax remain attached to the preceding segment as source-ordered Unicode marks. This is a structural grouping rule only.
+- Combining marks not recognized as standalone structural syntax remain attached to the preceding lexical atom as source-ordered Unicode marks. This is a structural grouping rule only.
 - Inventory lookup reports records and their provenance; it does not upgrade unverified records.
 - Analysis may expose only supported facts and must report their provenance.
 - Validation distinguishes errors from warnings and allows unknown/extended notation.

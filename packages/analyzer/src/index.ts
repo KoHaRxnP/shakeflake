@@ -947,3 +947,8 @@ export {
   createVerificationKeyRegistryCheckpoint,
   verifyVerificationKeyRegistryCheckpoint
 } from "./key-registry.js";
+
+export {
+  serializeVerificationKeyRegistryCheckpoint,
+  deserializeVerificationKeyRegistryCheckpoint
+} from "./key-registry.js";

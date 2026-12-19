@@ -20,13 +20,25 @@ export interface BoundaryToken {
   readonly raw: string;
 }
 
+/**
+ * A recognized piece of notation syntax. The role is lexical only and does
+ * not assert a phonetic interpretation or validate the surrounding sequence.
+ */
+export interface StructuralToken {
+  readonly kind: "structural";
+  readonly role: "tie-bar" | "length-mark" | "tone-symbol" | "stress-mark";
+  readonly value: string;
+  readonly codePoints: readonly number[];
+  readonly raw: string;
+}
+
 export interface UnknownToken {
   readonly kind: "unknown";
   readonly value: string;
   readonly raw: string;
 }
 
-export type PhoneticToken = PhoneticSegment | BoundaryToken | UnknownToken;
+export type PhoneticToken = PhoneticSegment | BoundaryToken | StructuralToken | UnknownToken;
 
 export interface PhoneticExpression {
   readonly notation: "ipa" | "extipa" | "unknown";

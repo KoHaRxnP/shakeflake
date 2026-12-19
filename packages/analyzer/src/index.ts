@@ -931,6 +931,7 @@ export type {
   KeyTrustEvaluation,
   RegistrySignatureVerification,
   RegistryKeyTrust,
+  VerificationKeyPurpose,
   KeyRegistryEvent
 } from "./key-registry.js";
 

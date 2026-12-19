@@ -1,6 +1,8 @@
 import type {
   BoundaryToken,
   PhoneticExpression,
+  PhoneticGroup,
+  PhoneticRelation,
   PhoneticSegment,
   PhoneticToken,
   StructuralToken
@@ -18,12 +20,10 @@ const BOUNDARIES = new Set([".", "|", "‖", " ", "\t", "\n", "\r"]);
 const OPEN_TO_CLOSE: Record<string, string> = { "[": "]", "/": "/", "⟨": "⟩" };
 const TIE_BARS = new Set(["\u0361", "\u035c"]);
 const LENGTH_MARKS = new Set(["ː", "ˑ"]);
+const TONE_SYMBOLS = new Set(["˥", "˦", "˧", "˨", "˩"]);
 const STRESS_MARKS = new Set(["ˈ", "ˌ"]);
 
-function structuralToken(
-  value: string,
-  role: StructuralToken["role"]
-): StructuralToken {
+function structuralToken(value: string, role: StructuralToken["role"]): StructuralToken {
   return {
     kind: "structural",
     role,
@@ -72,7 +72,7 @@ function tokenize(body: string): PhoneticToken[] {
     } else if (LENGTH_MARKS.has(character)) {
       flushSegment();
       tokens.push(structuralToken(character, "length-mark"));
-    } else if (/^[˥˦˧˨˩]$/u.test(character)) {
+    } else if (TONE_SYMBOLS.has(character)) {
       flushSegment();
       tokens.push(structuralToken(character, "tone-symbol"));
     } else if (STRESS_MARKS.has(character)) {
@@ -91,10 +91,58 @@ function tokenize(body: string): PhoneticToken[] {
   return tokens;
 }
 
-export function parse(
-  source: string,
-  options: ParseOptions = {}
-): PhoneticExpression {
+function deriveRelations(tokens: readonly PhoneticToken[]): PhoneticRelation[] {
+  const relations: PhoneticRelation[] = [];
+  for (let index = 1; index < tokens.length - 1; index += 1) {
+    const token = tokens[index];
+    if (
+      token.kind === "structural" &&
+      token.role === "tie-bar" &&
+      tokens[index - 1].kind === "segment" &&
+      tokens[index + 1].kind === "segment"
+    ) {
+      relations.push({
+        kind: "tie-bar-connects",
+        leftTokenIndex: index - 1,
+        rightTokenIndex: index + 1,
+        marker: token.value,
+        raw: tokens[index - 1].raw + token.raw + tokens[index + 1].raw
+      });
+    }
+  }
+  return relations;
+}
+
+function deriveGroups(tokens: readonly PhoneticToken[]): PhoneticGroup[] {
+  const groups: PhoneticGroup[] = [];
+  let start = -1;
+
+  const closeGroup = (end: number) => {
+    if (start >= 0 && end - start >= 1) {
+      groups.push({
+        kind: "tone-symbol-run",
+        startTokenIndex: start,
+        endTokenIndex: end,
+        raw: tokens.slice(start, end + 1).map((token) => token.raw).join("")
+      });
+    }
+    start = -1;
+  };
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    const isTone = token.kind === "structural" && token.role === "tone-symbol";
+    if (isTone) {
+      if (start < 0) start = index;
+    } else if (start >= 0) {
+      closeGroup(index - 1);
+    }
+  }
+  if (start >= 0) closeGroup(tokens.length - 1);
+  return groups;
+}
+
+export function parse(source: string, options: ParseOptions = {}): PhoneticExpression {
   const scalars = Array.from(source);
   let open: string | null = null;
   let close: string | null = null;
@@ -108,10 +156,13 @@ export function parse(
     throw new SyntaxError("Expected a matching transcription delimiter pair.");
   }
 
+  const tokens = tokenize(body);
   return {
     notation: options.notation ?? "unknown",
     delimiters: open && close ? { open, close } : null,
-    tokens: tokenize(body),
+    tokens,
+    relations: deriveRelations(tokens),
+    groups: deriveGroups(tokens),
     source
   };
 }

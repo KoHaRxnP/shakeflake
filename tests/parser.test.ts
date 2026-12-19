@@ -13,14 +13,14 @@ describe("parser", () => {
     const expression = parse("tsã");
     expect(expression.tokens.map((token) => token.raw)).toEqual(["t", "s", "ã"]);
     expect(expression.tokens[2]).toMatchObject({
-      kind: "segment", base: "a", diacritics: [{ text: "̃", codePoints: [0x0303] }]
+      kind: "lexical-atom", base: "a", diacritics: [{ text: "̃", codePoints: [0x0303] }]
     });
   });
 
   it("keeps consecutive combining marks as separate ordered diacritics", () => {
     const expression = parse("ḁ̃");
     expect(expression.tokens[0]).toMatchObject({
-      kind: "segment",
+      kind: "lexical-atom",
       base: "a",
       diacritics: [
         { text: "̥", codePoints: [0x0325] },
@@ -31,7 +31,7 @@ describe("parser", () => {
 
   it("preserves unfamiliar symbols rather than discarding them", () => {
     const expression = parse("[ʘ]");
-    expect(expression.tokens.some((token) => token.kind === "segment" && token.raw === "ʘ")).toBe(true);
+    expect(expression.tokens.some((token) => token.kind === "lexical-atom" && token.raw === "ʘ")).toBe(true);
   });
 
   it("accepts unbracketed input by default", () => {

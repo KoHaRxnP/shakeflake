@@ -75,7 +75,7 @@ export function createPhoneticAnnotationDatabase(
     inventory: input.inventory,
     sources: Object.freeze(input.sources.map(source => Object.freeze({ ...source }))),
     fingerprint() {
-      return fingerprintDatasetContent([...byId.values()].sort((a, b) => a.id.localeCompare(b.id)));
+      return fingerprintDatasetContent([...byId.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     },
     getById(id: string) {
       return byId.get(id) ?? null;

@@ -56,10 +56,11 @@ function tokenize(body: string, bodyOffset: number): PhoneticToken[] {
   const tokens: PhoneticToken[] = [];
   let segment = "";
   let segmentStart = 0;
+  let segmentEnd = 0;
   let offset = 0;
   const flushSegment = () => {
     if (segment.length > 0) {
-      tokens.push(makeSegment(segment, { start: bodyOffset + segmentStart, end: bodyOffset + offset }));
+      tokens.push(makeSegment(segment, { start: bodyOffset + segmentStart, end: bodyOffset + segmentEnd }));
       segment = "";
     }
   };
@@ -87,6 +88,7 @@ function tokenize(body: string, bodyOffset: number): PhoneticToken[] {
     } else {
       if (segment.length === 0) segmentStart = start;
       segment += character;
+      segmentEnd = offset;
     }
   }
   flushSegment();
@@ -197,14 +199,14 @@ export function parse(source: string, options: ParseOptions = {}): PhoneticExpre
     bodyOffset = first.length;
   } else {
     if (options.requireDelimiters) throw new SyntaxError("Expected a matching transcription delimiter pair.");
-    if (first && OPEN_TO_CLOSE[first] && true) {
+    if (first && OPEN_TO_CLOSE[first]) {
       diagnostics.push({
         code: "UNMATCHED_OPEN_DELIMITER", severity: "warning",
         message: `Opening delimiter "${first}" has no matching closing delimiter.`,
         span: { start: 0, end: first.length }
       });
     }
-    if (last && CLOSE_TO_OPEN[last] && true) {
+    if (last && CLOSE_TO_OPEN[last]) {
       const start = source.length - last.length;
       diagnostics.push({
         code: "UNMATCHED_CLOSE_DELIMITER", severity: "warning",

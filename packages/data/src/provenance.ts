@@ -1,5 +1,22 @@
 export type SourceKind = "official-ipa" | "unicode" | "publication" | "project";
 
+/** Caller-assigned identity for a concrete, versioned dataset snapshot. */
+export interface DatasetIdentity {
+  readonly id: string;
+  readonly version: string;
+  readonly schemaVersion: string;
+}
+
+export function validateDatasetIdentity(identity: DatasetIdentity | undefined): DatasetIdentity | null {
+  if (identity === undefined) return null;
+  for (const [field, value] of Object.entries(identity)) {
+    if (typeof value !== "string" || value.trim().length === 0) {
+      throw new TypeError(`Dataset identity ${field} must be a non-empty string.`);
+    }
+  }
+  return Object.freeze({ id: identity.id, version: identity.version, schemaVersion: identity.schemaVersion });
+}
+
 export interface DataSource {
   readonly id: string;
   readonly title: string;

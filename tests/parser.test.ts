@@ -130,6 +130,6 @@ describe("parser", () => {
     const expression = parse(source);
     expect(serialize(expression)).toBe(source);
     expect(expression.syntax.children.map((node) => node.raw).join("")).toBe("ˈt͡sːã˥˩");
-    expect(expression.tokens.map((token) => token.raw).join("")).toBe("ˈt͡sːã˥");
+    expect(expression.tokens.map((token) => token.raw).join("")).toBe("ˈt͡sːã˥˩");
   });
 });

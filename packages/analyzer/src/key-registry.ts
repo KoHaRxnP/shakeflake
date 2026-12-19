@@ -576,3 +576,60 @@ export async function verifyVerificationKeyRegistryCheckpoint(
   }
   return { status: "valid", checkpointDigest, registryDigest };
 }
+
+
+/** Serialize a signed checkpoint with a stable field order for durable storage. */
+export function serializeVerificationKeyRegistryCheckpoint(
+  checkpoint: SignedVerificationKeyRegistryCheckpoint
+): string {
+  validateCheckpointShape(checkpoint);
+  return JSON.stringify({
+    format: checkpoint.format,
+    formatVersion: checkpoint.formatVersion,
+    registryDigest: checkpoint.registryDigest,
+    historyCount: checkpoint.historyCount,
+    createdAt: timestamp(checkpoint.createdAt, "checkpoint.createdAt"),
+    signerKeyId: checkpoint.signerKeyId,
+    previousCheckpointDigest: checkpoint.previousCheckpointDigest,
+    signature: checkpoint.signature
+  });
+}
+
+function validateCheckpointShape(value: unknown): asserts value is SignedVerificationKeyRegistryCheckpoint {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Malformed verification key registry checkpoint.");
+  }
+  const item = value as Record<string, unknown>;
+  if (Object.keys(item).sort().join(",") !==
+      "createdAt,format,formatVersion,historyCount,previousCheckpointDigest,registryDigest,signature,signerKeyId" ||
+      item.format !== "shakeflake-verification-key-registry-checkpoint" || item.formatVersion !== 1 ||
+      typeof item.registryDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(item.registryDigest) ||
+      !Number.isSafeInteger(item.historyCount) || (item.historyCount as number) < 0 ||
+      typeof item.signerKeyId !== "string" || !item.signerKeyId.trim() ||
+      !(item.previousCheckpointDigest === null ||
+        (typeof item.previousCheckpointDigest === "string" && /^sha256:[0-9a-f]{64}$/.test(item.previousCheckpointDigest))) ||
+      typeof item.signature !== "string" || !/^[A-Za-z0-9_-]+$/.test(item.signature)) {
+    throw new TypeError("Malformed verification key registry checkpoint.");
+  }
+  timestamp(item.createdAt as string, "checkpoint.createdAt");
+}
+
+/** Restore and freeze a signed checkpoint. Cryptographic verification remains a separate operation. */
+export function deserializeVerificationKeyRegistryCheckpoint(
+  serialized: string
+): SignedVerificationKeyRegistryCheckpoint {
+  let value: unknown;
+  try { value = JSON.parse(serialized); }
+  catch { throw new TypeError("Verification key registry checkpoint must be valid JSON."); }
+  validateCheckpointShape(value);
+  return Object.freeze({
+    format: value.format,
+    formatVersion: value.formatVersion,
+    registryDigest: value.registryDigest,
+    historyCount: value.historyCount,
+    createdAt: timestamp(value.createdAt, "checkpoint.createdAt"),
+    signerKeyId: value.signerKeyId,
+    previousCheckpointDigest: value.previousCheckpointDigest,
+    signature: value.signature
+  });
+}

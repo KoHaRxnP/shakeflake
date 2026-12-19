@@ -498,4 +498,58 @@ describe("inventory sequence analysis", () => {
       .toMatchObject({ status: "invalid", keyId: "report-key-1" });
   });
 
+
+  it("applies registry trust, validity windows, and revocation policy to signed reports", async () => {
+    const { createVerificationKeyRegistry, evaluateVerificationKeyTrust, verifySignedArtifactVerificationReportWithRegistry } =
+      await import("../packages/analyzer/src/key-registry.js");
+    const keys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const record = {
+      keyId: "registry-key", publicKey: keys.publicKey, trust: "trusted" as const,
+      validFrom: "2026-01-01T00:00:00.000Z", validUntil: "2027-01-01T00:00:00.000Z"
+    };
+    const registry = createVerificationKeyRegistry([record]);
+    expect(registry.size).toBe(1);
+    expect(Object.isFrozen(registry.list())).toBe(true);
+    expect(evaluateVerificationKeyTrust(registry.get("registry-key")!, {
+      evaluatedAt: "2026-12-19T00:00:00.000Z"
+    }).status).toBe("trusted");
+    expect(evaluateVerificationKeyTrust(registry.get("registry-key")!, {
+      evaluatedAt: "2027-01-01T00:00:00.000Z"
+    }).status).toBe("expired");
+    expect(() => createVerificationKeyRegistry([record, record])).toThrow(/Duplicate/);
+
+    const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
+      parserVersion: "0.1.0"
+    });
+    const { createArtifactVerificationReport } = await import("../packages/analyzer/src/verification-report.js");
+    const report = await createArtifactVerificationReport(artifact, context, {
+      parserVersion: "0.1.0", verifierVersion: "0.1.0",
+      verifiedAt: "2026-12-19T00:00:00.000Z"
+    });
+    const signed = await signArtifactVerificationReport(report, keys.privateKey, "registry-key");
+    expect((await verifySignedArtifactVerificationReportWithRegistry(signed, registry, {
+      evaluatedAt: "2026-12-19T00:00:00.000Z"
+    })).status).toBe("valid");
+    expect((await verifySignedArtifactVerificationReportWithRegistry(signed, registry, {
+      evaluatedAt: "2027-01-01T00:00:00.000Z"
+    })).status).toBe("outside-validity");
+    expect((await verifySignedArtifactVerificationReportWithRegistry(signed, createVerificationKeyRegistry([]))).status)
+      .toBe("unknown-key");
+
+    const revoked = createVerificationKeyRegistry([{
+      keyId: "registry-key", publicKey: keys.publicKey, trust: "revoked",
+      revokedAt: "2026-12-20T00:00:00.000Z", trustBeforeRevocation: "trusted"
+    }]);
+    expect((await verifySignedArtifactVerificationReportWithRegistry(signed, revoked, {
+      evaluatedAt: "2026-12-19T00:00:00.000Z", revocationMode: "effective-time"
+    })).status).toBe("valid");
+    expect((await verifySignedArtifactVerificationReportWithRegistry(signed, revoked, {
+      evaluatedAt: "2026-12-19T00:00:00.000Z", revocationMode: "current-state"
+    })).status).toBe("revoked-key");
+  });
+
 });

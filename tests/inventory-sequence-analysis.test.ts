@@ -293,33 +293,11 @@ describe("inventory sequence analysis", () => {
     });
     const context = createAnalysisContext({ inventory: database, sources: SOURCES });
     const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
-      parserVersion: "0.1.0",
-      parseOptions: { notation: "ipa" }
+      parserVersion: "0.1.0"
     });
-    // notation is represented separately in the record; remove it from parser options.
-    const normalizedArtifact = {
-      ...artifact,
-      record: {
-        ...artifact.record,
-        parser: { ...artifact.record.parser, options: {} }
-      }
-    };
-    const { fingerprintDatasetContent } = await import("../packages/data/src/fingerprint.js");
-    const digest = await fingerprintDatasetContent({
-      source: normalizedArtifact.record.input.source,
-      notation: normalizedArtifact.record.parser.notation,
-      options: normalizedArtifact.record.parser.options
-    });
-    const validArtifact = {
-      ...normalizedArtifact,
-      record: {
-        ...normalizedArtifact.record,
-        input: { ...normalizedArtifact.record.input, sha256: digest }
-      }
-    };
-    expect(await verifyAnalysisArtifact(validArtifact, context, { parserVersion: "0.1.0" }))
+    expect(await verifyAnalysisArtifact(artifact, context, { parserVersion: "0.1.0" }))
       .toEqual({ status: "reproduced", differences: [] });
-    expect(await verifyAnalysisArtifact(validArtifact, context, { parserVersion: "0.2.0" }))
+    expect(await verifyAnalysisArtifact(artifact, context, { parserVersion: "0.2.0" }))
       .toEqual({ status: "incompatible", differences: ["parser.version"] });
   });
 

@@ -135,7 +135,7 @@ export function resolveInventoryMatchesDetailed(
 export interface EnrichedInventoryCandidateAnalysis extends InventoryCandidateAnalysis {
   /** null means the inventory database has no Unicode database attached. */
   readonly unicode: import("@shakeflake/data").InventoryUnicodeMatch | null;
-  readonly unicodeState: "unavailable" | "not-recorded" | "partially-recorded" | "recorded";
+  readonly unicodeState: "unavailable" | "not-recorded" | "range-only" | "partially-recorded" | "recorded";
   /** null means no diacritic interpretation database was supplied. */
   readonly diacriticInterpretations: readonly import("@shakeflake/data").DiacriticInterpretation[];
   readonly diacriticInterpretationState: "unavailable" | "not-recorded" | "recorded" | "not-applicable";
@@ -169,14 +169,18 @@ export function resolveInventoryMatchesEnriched(
     candidates: Object.freeze(match.candidates.map((candidate) => {
       const unicode = database.resolveUnicode(candidate.entry.id);
       const unicodeRecords = unicode?.unicodeRecords ?? [];
-      const presentCount = unicodeRecords.filter(record => record !== null).length;
+      const recordCount = unicodeRecords.filter(record => record !== null).length;
+      const rangeCount = unicode?.codePointResolutions.filter(result => result.status === "range").length ?? 0;
+      const representedCount = recordCount + rangeCount;
       const unicodeState = unicode === null
         ? "unavailable" as const
-        : presentCount === 0
+        : representedCount === 0
           ? "not-recorded" as const
-          : presentCount === unicodeRecords.length
-            ? "recorded" as const
-            : "partially-recorded" as const;
+          : recordCount === 0
+            ? "range-only" as const
+            : representedCount === unicode.codePointResolutions.length && rangeCount === 0
+              ? "recorded" as const
+              : "partially-recorded" as const;
       const isDiacritic = candidate.entry.kind === "diacritic";
       const interpretations = isDiacritic && options.diacriticDatabase
         ? options.diacriticDatabase.findByInventoryEntry(candidate.entry.id)

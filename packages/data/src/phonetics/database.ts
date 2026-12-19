@@ -10,6 +10,10 @@ export interface PhoneticAnnotationDatabaseInput {
 
 export interface PhoneticAnnotationDatabase {
   readonly annotationCount: number;
+  /** Exact inventory database instance used to validate annotation links. */
+  readonly inventory: InventoryDatabase;
+  /** Immutable snapshot of the source registry used during construction. */
+  readonly sources: readonly DataSource[];
   getById(id: string): PhoneticAnnotation | null;
   findByInventoryEntry(entryId: string): readonly PhoneticAnnotation[];
 }
@@ -56,6 +60,8 @@ export function createPhoneticAnnotationDatabase(
   ));
   return Object.freeze({
     annotationCount: byId.size,
+    inventory: input.inventory,
+    sources: Object.freeze([...input.sources]),
     getById(id: string) {
       return byId.get(id) ?? null;
     },

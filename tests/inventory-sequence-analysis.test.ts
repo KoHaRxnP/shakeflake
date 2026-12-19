@@ -118,6 +118,11 @@ describe("inventory sequence analysis", () => {
     })).toThrow(/source registry conflicts/);
     expect(createAnalysisContext({ inventory, phoneticDatabase: phonetics, sources: SOURCES }))
       .toBeDefined();
+    const partialRegistryContext = createAnalysisContext({
+      inventory, phoneticDatabase: phonetics, sources: []
+    });
+    expect(partialRegistryContext.resolveEnriched(parse("t͡s"))[0]?.candidates[0]?.provenanceResolution)
+      .toBe("incomplete");
   });
 
   it("rejects duplicate source IDs in an analysis context", () => {

@@ -60,6 +60,7 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
   const dataset = validateDatasetIdentity(input.dataset);
   const allowedSystems = new Set(input.systems ?? ["ipa", "extipa", "shared", "unclassified"]);
   const knownSources = input.sources ? new Map(input.sources.map(source => [source.id, source])) : null;
+  if (input.sources && knownSources!.size !== input.sources.length) throw new Error("Duplicate data source ID.");
   const byId = new Map<string, InventoryEntry>();
   const bySequence = new Map<string, InventoryEntry[]>();
   const byCodePoint = new Map<number, InventoryEntry[]>();
@@ -127,7 +128,11 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     if (!review || typeof review !== "object" || !knownSources?.has(review.sourceId)) {
       throw new Error("Content review references an unknown source.");
     }
-    if (!byId.has(review.recordId)) throw new Error(`Content review references an unknown inventory record: ${review.recordId}`);
+    const reviewedEntry = byId.get(review.recordId);
+    if (!reviewedEntry) throw new Error(`Content review references an unknown inventory record: ${review.recordId}`);
+    if (!reviewedEntry.provenance.sourceIds.includes(review.sourceId)) {
+      throw new Error(`Content review source is not listed in inventory provenance: ${review.recordId}`);
+    }
     if (!["not-reviewed", "supported", "contradicted", "inconclusive"].includes(review.status) ||
         typeof review.locator !== "string" || !review.locator.trim()) {
       throw new TypeError("Invalid content review evidence.");

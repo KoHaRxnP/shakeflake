@@ -5,7 +5,7 @@ import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
 import { createPhoneticAnnotationDatabase } from "../packages/data/src/phonetics/database.js";
 import { SOURCES } from "../packages/data/src/provenance.js";
 import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
-import { createAnalysisContext, createAnalysisRecord, resolveInventoryMatches } from "../packages/analyzer/src/index.js";
+import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, resolveInventoryMatches } from "../packages/analyzer/src/index.js";
 
 describe("inventory sequence analysis", () => {
   const tiedAffricate: InventoryEntry = {
@@ -192,6 +192,26 @@ describe("inventory sequence analysis", () => {
     expect(record.datasets.contentFingerprints.inventory).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(Object.isFrozen(record)).toBe(true);
     await expect(createAnalysisRecord(context, expression, { parserVersion: " " })).rejects.toThrow(/non-empty/);
+  });
+
+  it("creates a versioned analysis artifact with enriched matches and diagnostics", async () => {
+    const database = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY],
+      sources: SOURCES,
+      dataset: { id: "shakeflake.seed-inventory", version: "0.1.0", schemaVersion: "1" }
+    });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const expression = parse("p͡", { notation: "ipa" });
+    const artifact = await createAnalysisArtifact(context, expression, {
+      parserVersion: "0.1.0",
+      parseOptions: { notation: "ipa" }
+    });
+    expect(artifact.schemaVersion).toBe(1);
+    expect(artifact.record.input.source).toBe("p͡");
+    expect(artifact.result.tokenCount).toBe(expression.tokens.length);
+    expect(artifact.result.diagnostics.some(item => item.code === "DANGLING_TIE_BAR")).toBe(true);
+    expect(Object.isFrozen(artifact)).toBe(true);
+    expect(Object.isFrozen(artifact.result.matches)).toBe(true);
   });
 
   it("returns no matches for an empty inventory", () => {

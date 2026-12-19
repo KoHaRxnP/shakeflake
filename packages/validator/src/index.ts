@@ -6,6 +6,7 @@ export interface ValidationIssue {
     | "EMPTY_EXPRESSION"
     | "UNKNOWN_SYMBOL"
     | "DANGLING_TIE_BAR"
+    | "ORPHAN_COMBINING_MARK"
     | "UNMATCHED_OPEN_DELIMITER"
     | "UNMATCHED_CLOSE_DELIMITER"
     | "SOURCE_SPAN_MISMATCH"
@@ -139,7 +140,7 @@ function validateSyntaxTree(expression: PhoneticExpression, issues: ValidationIs
       if (!validShape) {
         issues.push({
           code: "AST_INCONSISTENT", severity: "error",
-          message: "Tie-bar cluster members must alternate segment and tie-bar tokens.",
+          message: "Tie-bar cluster members must alternate lexical-atom and tie-bar tokens.",
           span: child.span
         });
         return;

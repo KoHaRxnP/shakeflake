@@ -394,7 +394,7 @@ function assertAnalysisManifest(value: unknown): void {
     if (!isPlainRecord(unicode) || !isNonEmptyString(unicode.unicodeVersion) ||
         !isNonEmptyString(unicode.sourceUrl) ||
         !(unicode.sha256 === null || (typeof unicode.sha256 === "string" &&
-          /^sha256:[0-9a-f]{64}$/.test(unicode.sha256))) ||
+          /^[0-9a-f]{64}$/i.test(unicode.sha256))) ||
         !Number.isSafeInteger(unicode.recordCount) || (unicode.recordCount as number) < 0 ||
         !Number.isSafeInteger(unicode.rangeCount) || (unicode.rangeCount as number) < 0 ||
         !("dataset" in unicode)) {

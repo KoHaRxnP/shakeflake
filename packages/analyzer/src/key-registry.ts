@@ -22,11 +22,19 @@ export interface VerificationKeyRecord {
   readonly trustBeforeRevocation: "trusted" | "unknown" | "untrusted" | null;
   readonly revocationReason: string | null;
 }
+export interface KeyRegistryEvent {
+  readonly type: "key-rotated" | "key-revoked";
+  readonly keyId: string;
+  readonly replacementKeyId: string | null;
+  readonly occurredAt: string;
+  readonly reason: string | null;
+}
 export interface VerificationKeyRegistry {
   readonly size: number;
   get(keyId: string): VerificationKeyRecord | undefined;
   has(keyId: string): boolean;
   list(): readonly VerificationKeyRecord[];
+  history(): readonly KeyRegistryEvent[];
 }
 export interface VerificationTrustPolicy {
   /** Time at which the relying party evaluates the key; not a signature timestamp. */
@@ -60,7 +68,10 @@ function validatePublicKey(key: CryptoKey): void {
     throw new TypeError("Registry keys must be usable ECDSA P-256 public keys.");
   }
 }
-export function createVerificationKeyRegistry(inputs: readonly VerificationKeyRecordInput[]): VerificationKeyRegistry {
+export function createVerificationKeyRegistry(
+  inputs: readonly VerificationKeyRecordInput[],
+  history: readonly KeyRegistryEvent[] = []
+): VerificationKeyRegistry {
   const records = new Map<string, VerificationKeyRecord>();
   for (const input of inputs) {
     if (!input.keyId.trim()) throw new TypeError("Key ID must be non-empty.");
@@ -82,11 +93,23 @@ export function createVerificationKeyRegistry(inputs: readonly VerificationKeyRe
     }));
   }
   const snapshot = Object.freeze([...records.values()]);
+  const historySnapshot = Object.freeze(history.map(event => {
+    if (!["key-rotated", "key-revoked"].includes(event.type) || !records.has(event.keyId) ||
+        (event.replacementKeyId !== null && !records.has(event.replacementKeyId))) {
+      throw new TypeError("Invalid key registry history event.");
+    }
+    return Object.freeze({
+      ...event,
+      occurredAt: timestamp(event.occurredAt, "history.occurredAt"),
+      reason: event.reason?.trim() || null
+    });
+  }));
   return Object.freeze({
     size: records.size,
     get(keyId: string) { return records.get(keyId); },
     has(keyId: string) { return records.has(keyId); },
-    list() { return snapshot; }
+    list() { return snapshot; },
+    history() { return historySnapshot; }
   });
 }
 export function evaluateVerificationKeyTrust(
@@ -146,6 +169,7 @@ interface VerificationKeyRegistryEnvelope {
   readonly format: "shakeflake-verification-key-registry";
   readonly formatVersion: 1;
   readonly records: readonly PersistedVerificationKeyRecord[];
+  readonly history: readonly KeyRegistryEvent[];
   readonly integrity: string;
 }
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -159,8 +183,11 @@ function base64UrlDecode(value: string): Uint8Array {
   const binary = atob(base64 + "=".repeat((4 - base64.length % 4) % 4));
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
-function canonicalRegistryPayload(records: readonly PersistedVerificationKeyRecord[]): string {
-  return JSON.stringify([...records].sort((a, b) => a.keyId < b.keyId ? -1 : a.keyId > b.keyId ? 1 : 0));
+function canonicalRegistryPayload(records: readonly PersistedVerificationKeyRecord[], history: readonly KeyRegistryEvent[]): string {
+  return JSON.stringify({
+    records: [...records].sort((a, b) => a.keyId < b.keyId ? -1 : a.keyId > b.keyId ? 1 : 0),
+    history
+  });
 }
 async function digestText(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -186,11 +213,13 @@ export async function serializeVerificationKeyRegistry(registry: VerificationKey
     }));
   }
   records.sort((a, b) => a.keyId.localeCompare(b.keyId));
-  const payload = canonicalRegistryPayload(records);
+  const history = registry.history();
+  const payload = canonicalRegistryPayload(records, history);
   const envelope: VerificationKeyRegistryEnvelope = {
     format: "shakeflake-verification-key-registry",
     formatVersion: 1,
     records,
+    history,
     integrity: await digestText(payload)
   };
   return JSON.stringify(envelope);
@@ -206,8 +235,8 @@ export async function deserializeVerificationKeyRegistry(serialized: string): Pr
   if (envelope.format !== "shakeflake-verification-key-registry" || envelope.formatVersion !== 1) {
     throw new TypeError("Unsupported verification key registry format or version.");
   }
-  if (!Array.isArray(envelope.records) || typeof envelope.integrity !== "string" ||
-      Object.keys(envelope).sort().join(",") !== "format,formatVersion,integrity,records") {
+  if (!Array.isArray(envelope.records) || !Array.isArray(envelope.history) || typeof envelope.integrity !== "string" ||
+      Object.keys(envelope).sort().join(",") !== "format,formatVersion,history,integrity,records") {
     throw new TypeError("Malformed verification key registry envelope.");
   }
   const persisted = envelope.records as PersistedVerificationKeyRecord[];
@@ -228,7 +257,19 @@ export async function deserializeVerificationKeyRegistry(serialized: string): Pr
     }
     ids.add(item.keyId);
   }
-  const expected = await digestText(canonicalRegistryPayload(persisted));
+  const history = envelope.history as KeyRegistryEvent[];
+  for (const event of history) {
+    if (!event || typeof event !== "object" ||
+        Object.keys(event).sort().join(",") !== "keyId,occurredAt,reason,replacementKeyId,type" ||
+        !["key-rotated", "key-revoked"].includes(event.type) ||
+        typeof event.keyId !== "string" ||
+        !(event.replacementKeyId === null || typeof event.replacementKeyId === "string") ||
+        typeof event.occurredAt !== "string" ||
+        !(event.reason === null || typeof event.reason === "string")) {
+      throw new TypeError("Malformed key registry history event.");
+    }
+  }
+  const expected = await digestText(canonicalRegistryPayload(persisted, history));
   if (expected !== envelope.integrity) throw new Error("Verification key registry integrity check failed.");
   const inputs: VerificationKeyRecordInput[] = [];
   for (const item of persisted) {
@@ -245,7 +286,7 @@ export async function deserializeVerificationKeyRegistry(serialized: string): Pr
       ...(item.revocationReason ? { revocationReason: item.revocationReason } : {})
     });
   }
-  return createVerificationKeyRegistry(inputs);
+  return createVerificationKeyRegistry(inputs, history);
 }
 
 /** Return a new registry snapshot with the old key revoked and its replacement added. */
@@ -280,5 +321,12 @@ export function rotateVerificationKey(
     revocationReason: options.reason ?? "Superseded by key rotation."
   });
   retained.push(replacement);
-  return createVerificationKeyRegistry(retained);
+  const history = [...registry.history(), Object.freeze({
+    type: "key-rotated" as const,
+    keyId: oldKeyId,
+    replacementKeyId: replacement.keyId,
+    occurredAt: rotatedAt,
+    reason: options.reason?.trim() || "Superseded by key rotation."
+  })];
+  return createVerificationKeyRegistry(retained, history);
 }

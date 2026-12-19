@@ -48,3 +48,8 @@ The analysis context also checks dependency identity: an optional phonetic or di
 ## Analysis manifest
 
 Each reusable analysis context exposes a frozen, versioned manifest describing the inventory and optional annotation datasets actually supplied, their declared identities and record counts, Unicode release/source/digest metadata when available, selected system filters, and the context source-ID set. `identityCoverage` is `complete` only when every included database has a declared dataset identity; otherwise it is `partial`. This is an identity-coverage indicator, not a claim of byte-for-byte reproducibility: declared identities are caller supplied, and only a provided source-file SHA-256 identifies exact source bytes. Canonical semantic-record fingerprints are computed separately and do not stand in for original source-file digests.
+
+
+## Reproducible analysis input records
+
+The analyzer exports `createAnalysisRecord(context, expression, metadata)`. Callers provide the exact parser package version and the parse options used to produce the expression. The record captures the original source text, a SHA-256 digest over source/notation/options, and a fingerprint-bearing dataset manifest. Parse options are caller-declared because the expression model does not currently retain the complete parser invocation. The record describes inputs and dataset state; it does not store analysis outputs, runtime/library environment, or guarantee bit-for-bit replay.

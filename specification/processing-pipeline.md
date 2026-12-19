@@ -27,7 +27,8 @@ Serialization / explicit normalization
 
 - Tokenization identifies structural tokens; it does not claim every sequence is valid IPA.
 - The syntax tree groups only explicit lexical patterns: adjacent tie-bar chains and consecutive tone-symbol runs.
-- Syntax-tree nodes retain token-index spans and exact raw source. They do not replace or merge the underlying token stream.
+- Tokens and syntax-tree nodes retain half-open source spans and exact raw source. Offsets are measured in UTF-16 code units against the original JavaScript string; the outer delimiter characters are included in the coordinate space. Nodes do not replace or merge the underlying token stream.
+- The parser emits conservative, source-located warnings for dangling tie bars and unmatched outer delimiters. These diagnostics do not claim full grammar validation.
 - A tie-bar cluster is emitted only for a contiguous segment–tie-bar–segment chain. Dangling or interrupted markers remain individual nodes.
 - A tone-symbol run is a contiguous lexical run. It does not claim a rising, falling, level, or other phonological contour.
 - Combining marks not recognized as standalone structural syntax remain attached to the preceding segment as source-ordered Unicode marks. This is a structural grouping rule only.

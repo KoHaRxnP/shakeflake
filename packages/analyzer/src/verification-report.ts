@@ -37,7 +37,17 @@ export async function createArtifactVerificationReport(
 ): Promise<ArtifactVerificationReport> {
   if (!options.verifierVersion.trim()) throw new TypeError("Verifier version must be non-empty.");
   const verifiedAt = options.verifiedAt ?? new Date().toISOString();
-  if (!Number.isFinite(Date.parse(verifiedAt))) throw new TypeError("Verification timestamp must be a valid ISO date.");
+  if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(verifiedAt) || !Number.isFinite(Date.parse(verifiedAt))) {
+    throw new TypeError("Verification timestamp must be an ISO 8601 date-time.");
+  }
+  if (options.signature) {
+    const { cryptographicStatus, keyId, keyTrust } = options.signature;
+    if (!["valid", "invalid", "not-checked"].includes(cryptographicStatus)) throw new TypeError("Invalid signature cryptographic status.");
+    if (!["trusted", "unknown", "untrusted", "revoked"].includes(keyTrust)) throw new TypeError("Invalid signature key trust state.");
+    if (keyId !== null && (typeof keyId !== "string" || keyId.trim().length === 0)) throw new TypeError("Signature key ID must be null or non-empty.");
+    if (cryptographicStatus === "not-checked" && keyId !== null) throw new TypeError("Unchecked signatures cannot claim a key ID.");
+    if (cryptographicStatus !== "not-checked" && keyId === null) throw new TypeError("Checked signatures require a key ID.");
+  }
   const analysis = await verifyAnalysisArtifact(artifact, context, {
     parserVersion: options.parserVersion,
     ...(options.runtime ? { runtime: options.runtime } : {})

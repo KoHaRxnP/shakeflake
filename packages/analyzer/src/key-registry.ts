@@ -9,6 +9,7 @@ export interface VerificationKeyRecordInput {
   readonly validFrom?: string;
   readonly validUntil?: string;
   readonly revokedAt?: string;
+  readonly trustBeforeRevocation?: "trusted" | "unknown" | "untrusted";
   readonly revocationReason?: string;
 }
 export interface VerificationKeyRecord {
@@ -18,6 +19,7 @@ export interface VerificationKeyRecord {
   readonly validFrom: string | null;
   readonly validUntil: string | null;
   readonly revokedAt: string | null;
+  readonly trustBeforeRevocation: "trusted" | "unknown" | "untrusted" | null;
   readonly revocationReason: string | null;
 }
 export interface VerificationKeyRegistry {
@@ -71,9 +73,11 @@ export function createVerificationKeyRegistry(inputs: readonly VerificationKeyRe
     if (validFrom && validUntil && Date.parse(validFrom) >= Date.parse(validUntil)) throw new RangeError("validFrom must precede validUntil.");
     if (input.trust === "revoked" && !revokedAt) throw new TypeError("Revoked keys require revokedAt.");
     if (input.revokedAt && input.trust !== "revoked") throw new TypeError("revokedAt requires trust='revoked'.");
+    if (input.trustBeforeRevocation && input.trust !== "revoked") throw new TypeError("trustBeforeRevocation is only valid for revoked keys.");
     records.set(input.keyId, Object.freeze({
       keyId: input.keyId, publicKey: input.publicKey, trust: input.trust,
       validFrom, validUntil, revokedAt,
+      trustBeforeRevocation: input.trustBeforeRevocation ?? null,
       revocationReason: input.revocationReason?.trim() || null
     }));
   }
@@ -94,7 +98,7 @@ export function evaluateVerificationKeyTrust(
   let status: KeyTrustEvaluation["status"] = record.trust;
   if (record.trust === "revoked") {
     status = policy.revocationMode === "effective-time" && record.revokedAt && time < Date.parse(record.revokedAt)
-      ? record.trust === "trusted" ? "trusted" : "revoked"
+      ? record.trustBeforeRevocation ?? "unknown"
       : "revoked";
   } else if (record.validFrom && time < Date.parse(record.validFrom)) status = "not-yet-valid";
   else if (record.validUntil && time >= Date.parse(record.validUntil)) status = "expired";

@@ -37,7 +37,7 @@ export async function createArtifactVerificationReport(
 ): Promise<ArtifactVerificationReport> {
   if (!options.verifierVersion.trim()) throw new TypeError("Verifier version must be non-empty.");
   const verifiedAt = options.verifiedAt ?? new Date().toISOString();
-  if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(verifiedAt) || !Number.isFinite(Date.parse(verifiedAt))) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(verifiedAt) || !Number.isFinite(Date.parse(verifiedAt))) {
     throw new TypeError("Verification timestamp must be an ISO 8601 date-time.");
   }
   if (options.signature) {

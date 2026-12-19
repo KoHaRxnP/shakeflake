@@ -690,4 +690,52 @@ describe("inventory sequence analysis", () => {
   });
 
 
+  it("creates independently verifiable registry checkpoints and enforces chain continuity", async () => {
+    const {
+      createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
+      verifyVerificationKeyRegistryCheckpoint, revokeVerificationKey
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const signingKeys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const registryKeys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const registry = createVerificationKeyRegistry([{
+      keyId: "checkpoint-subject", publicKey: registryKeys.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }]);
+    const first = await createVerificationKeyRegistryCheckpoint(
+      registry, signingKeys.privateKey, "audit-authority",
+      { createdAt: "2026-12-19T10:00:00.000Z" }
+    );
+    const firstVerified = await verifyVerificationKeyRegistryCheckpoint(
+      first, registry, signingKeys.publicKey, { expectedPreviousCheckpointDigest: null }
+    );
+    expect(firstVerified.status).toBe("valid");
+    if (firstVerified.status !== "valid") throw new Error("Expected valid genesis checkpoint.");
+    const changedRegistry = revokeVerificationKey(registry, "checkpoint-subject", {
+      revokedAt: "2026-12-19T11:00:00.000Z", reason: "Routine test revocation"
+    });
+    const second = await createVerificationKeyRegistryCheckpoint(
+      changedRegistry, signingKeys.privateKey, "audit-authority",
+      { createdAt: "2026-12-19T12:00:00.000Z", previousCheckpointDigest: firstVerified.checkpointDigest }
+    );
+    expect((await verifyVerificationKeyRegistryCheckpoint(
+      second, changedRegistry, signingKeys.publicKey,
+      { expectedPreviousCheckpointDigest: firstVerified.checkpointDigest }
+    )).status).toBe("valid");
+    expect((await verifyVerificationKeyRegistryCheckpoint(
+      second, changedRegistry, signingKeys.publicKey,
+      { expectedPreviousCheckpointDigest: null }
+    )).status).toBe("chain-mismatch");
+    expect((await verifyVerificationKeyRegistryCheckpoint(
+      first, changedRegistry, signingKeys.publicKey
+    )).status).toBe("registry-mismatch");
+    const tampered = { ...first, signerKeyId: "attacker" };
+    expect((await verifyVerificationKeyRegistryCheckpoint(
+      tampered, registry, signingKeys.publicKey
+    )).status).toBe("invalid-signature");
+  });
+
 });

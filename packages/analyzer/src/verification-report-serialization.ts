@@ -22,7 +22,7 @@ function validateReport(value: unknown): asserts value is ArtifactVerificationRe
   if (!isRecord(value) || value.schemaVersion !== 1 ||
       value.artifactFormat !== "shakeflake-analysis-artifact" ||
       typeof value.verifiedAt !== "string" || !Number.isFinite(Date.parse(value.verifiedAt)) ||
-      !/^\\d{4}-\\d{2}-\\d{2}T/.test(value.verifiedAt) ||
+      !/^\d{4}-\d{2}-\d{2}T/.test(value.verifiedAt) ||
       typeof value.verifierVersion !== "string" || !value.verifierVersion.trim() ||
       !isRecord(value.analysis) ||
       !["reproduced", "not-reproduced", "incompatible"].includes(String(value.analysis.status)) ||

@@ -4,7 +4,7 @@ import type {
   PhoneticExpression,
   PhoneticGroup,
   PhoneticRelation,
-  PhoneticSegment,
+  LexicalAtom,
   PhoneticSyntaxChild,
   PhoneticSyntaxTree,
   PhoneticToken,
@@ -35,7 +35,7 @@ function structuralToken(value: string, role: StructuralToken["role"], span: Sou
   };
 }
 
-function makeSegment(raw: string, span: SourceSpan): PhoneticSegment {
+function makeSegment(raw: string, span: SourceSpan): LexicalAtom {
   const baseScalars: string[] = [];
   const diacritics: { text: string; codePoints: number[] }[] = [];
   for (const scalar of raw) {
@@ -43,7 +43,7 @@ function makeSegment(raw: string, span: SourceSpan): PhoneticSegment {
       diacritics.push({ text: scalar, codePoints: [scalar.codePointAt(0)!] });
     } else baseScalars.push(scalar);
   }
-  return { kind: "segment", base: baseScalars.join(""), diacritics, raw, span };
+  return { kind: "lexical-atom", base: baseScalars.join(""), diacritics, raw, span };
 }
 
 function tokenize(body: string, bodyOffset: number): PhoneticToken[] {
@@ -103,13 +103,13 @@ function deriveSyntaxTree(tokens: readonly PhoneticToken[], raw: string, bodyOff
   let index = 0;
   while (index < tokens.length) {
     const first = tokens[index]!;
-    if (first.kind === "segment") {
+    if (first.kind === "lexical-atom") {
       const members: TokenSyntaxNode[] = [tokenNode(tokens, index)];
       let cursor = index;
       while (cursor + 2 < tokens.length) {
         const marker = tokens[cursor + 1]!;
         const right = tokens[cursor + 2]!;
-        if (marker.kind !== "structural" || marker.role !== "tie-bar" || right.kind !== "segment") break;
+        if (marker.kind !== "structural" || marker.role !== "tie-bar" || right.kind !== "lexical-atom") break;
         members.push(tokenNode(tokens, cursor + 1), tokenNode(tokens, cursor + 2));
         cursor += 2;
       }
@@ -152,7 +152,7 @@ function deriveRelations(tokens: readonly PhoneticToken[]): PhoneticRelation[] {
   for (let index = 1; index < tokens.length - 1; index += 1) {
     const token = tokens[index]!;
     if (token.kind === "structural" && token.role === "tie-bar" &&
-        tokens[index - 1]!.kind === "segment" && tokens[index + 1]!.kind === "segment") {
+        tokens[index - 1]!.kind === "lexical-atom" && tokens[index + 1]!.kind === "lexical-atom") {
       relations.push({
         kind: "tie-bar-connects", leftTokenIndex: index - 1, rightTokenIndex: index + 1,
         marker: token.value, raw: tokens[index - 1]!.raw + token.raw + tokens[index + 1]!.raw
@@ -220,7 +220,7 @@ export function parse(source: string, options: ParseOptions = {}): PhoneticExpre
   tokens.forEach((token, index) => {
     if (token.kind !== "structural" || token.role !== "tie-bar") return;
     if (index === 0 || index + 1 >= tokens.length ||
-        tokens[index - 1]!.kind !== "segment" || tokens[index + 1]!.kind !== "segment") {
+        tokens[index - 1]!.kind !== "lexical-atom" || tokens[index + 1]!.kind !== "lexical-atom") {
       diagnostics.push({
         code: "DANGLING_TIE_BAR", severity: "warning",
         message: "Tie bar is not positioned between two segment tokens in the current structural model.",

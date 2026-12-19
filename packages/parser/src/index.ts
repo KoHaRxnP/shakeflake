@@ -94,7 +94,7 @@ function tokenize(body: string, bodyOffset: number): PhoneticToken[] {
 }
 
 function tokenNode(tokens: readonly PhoneticToken[], tokenIndex: number): TokenSyntaxNode {
-  const token = tokens[tokenIndex];
+  const token = tokens[tokenIndex]!;
   return { kind: "token", tokenIndex, raw: token.raw, span: token.span };
 }
 
@@ -102,15 +102,15 @@ function deriveSyntaxTree(tokens: readonly PhoneticToken[], raw: string, bodyOff
   const children: PhoneticSyntaxChild[] = [];
   let index = 0;
   while (index < tokens.length) {
-    const first = tokens[index];
+    const first = tokens[index]!;
     if (first.kind === "segment") {
       const members: TokenSyntaxNode[] = [tokenNode(tokens, index)];
       let cursor = index;
       while (
         cursor + 2 < tokens.length &&
-        tokens[cursor + 1].kind === "structural" &&
-        tokens[cursor + 1].role === "tie-bar" &&
-        tokens[cursor + 2].kind === "segment"
+        tokens[cursor + 1]!.kind === "structural" &&
+        tokens[cursor + 1]!.role === "tie-bar" &&
+        tokens[cursor + 2]!.kind === "segment"
       ) {
         members.push(tokenNode(tokens, cursor + 1), tokenNode(tokens, cursor + 2));
         cursor += 2;
@@ -127,7 +127,7 @@ function deriveSyntaxTree(tokens: readonly PhoneticToken[], raw: string, bodyOff
     }
     if (first.kind === "structural" && first.role === "tone-symbol") {
       let end = index;
-      while (end + 1 < tokens.length && tokens[end + 1].kind === "structural" && tokens[end + 1].role === "tone-symbol") end += 1;
+      while (end + 1 < tokens.length && tokens[end + 1]!.kind === "structural" && tokens[end + 1]!.role === "tone-symbol") end += 1;
       if (end > index) {
         const members = Array.from({ length: end - index + 1 }, (_, offset) => tokenNode(tokens, index + offset));
         children.push({
@@ -150,10 +150,10 @@ function deriveRelations(tokens: readonly PhoneticToken[]): PhoneticRelation[] {
   for (let index = 1; index < tokens.length - 1; index += 1) {
     const token = tokens[index];
     if (token.kind === "structural" && token.role === "tie-bar" &&
-        tokens[index - 1].kind === "segment" && tokens[index + 1].kind === "segment") {
+        tokens[index - 1]!.kind === "segment" && tokens[index + 1]!.kind === "segment") {
       relations.push({
         kind: "tie-bar-connects", leftTokenIndex: index - 1, rightTokenIndex: index + 1,
-        marker: token.value, raw: tokens[index - 1].raw + token.raw + tokens[index + 1].raw
+        marker: token.value, raw: tokens[index - 1]!.raw + token.raw + tokens[index + 1]!.raw
       });
     }
   }
@@ -187,8 +187,8 @@ export function parse(source: string, options: ParseOptions = {}): PhoneticExpre
   let body = source;
   let bodyOffset = 0;
   const diagnostics: ParseDiagnostic[] = [];
-  const first = scalars[0];
-  const last = scalars[scalars.length - 1];
+  const first = scalars[0] ?? "";
+  const last = scalars[scalars.length - 1] ?? "";
 
   if (scalars.length >= 2 && OPEN_TO_CLOSE[first] === last) {
     open = first;
@@ -197,14 +197,14 @@ export function parse(source: string, options: ParseOptions = {}): PhoneticExpre
     bodyOffset = first.length;
   } else {
     if (options.requireDelimiters) throw new SyntaxError("Expected a matching transcription delimiter pair.");
-    if (first && OPEN_TO_CLOSE[first] && first !== "/" ) {
+    if (first && OPEN_TO_CLOSE[first] && true) {
       diagnostics.push({
         code: "UNMATCHED_OPEN_DELIMITER", severity: "warning",
         message: `Opening delimiter "${first}" has no matching closing delimiter.`,
         span: { start: 0, end: first.length }
       });
     }
-    if (last && CLOSE_TO_OPEN[last] && last !== "/") {
+    if (last && CLOSE_TO_OPEN[last] && true) {
       const start = source.length - last.length;
       diagnostics.push({
         code: "UNMATCHED_CLOSE_DELIMITER", severity: "warning",

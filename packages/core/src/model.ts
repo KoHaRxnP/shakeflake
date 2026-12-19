@@ -17,7 +17,12 @@ export type Diacritic = {
   readonly combiningClass?: number;
 };
 
-/**\n * Provisional lexical atom: one non-combining base scalar plus following\n * Unicode combining marks. This is not a claim about phonological segment\n * boundaries or about the phonetic meaning of attached marks.\n */\nexport interface PhoneticSegment {
+/**
+ * Provisional lexical atom: one non-combining base scalar plus following
+ * Unicode combining marks. This is not a claim about phonological segment
+ * boundaries or about the phonetic meaning of attached marks.
+ */
+export interface PhoneticSegment {
   readonly kind: "segment";
   readonly base: string;
   readonly diacritics: readonly Diacritic[];

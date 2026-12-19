@@ -40,13 +40,7 @@ function makeSegment(raw: string, span: SourceSpan): PhoneticSegment {
   const diacritics: { text: string; codePoints: number[] }[] = [];
   for (const scalar of raw) {
     if (isCombiningMark(scalar) && baseScalars.length > 0) {
-      const previous = diacritics[diacritics.length - 1];
-      if (previous) {
-        previous.text += scalar;
-        previous.codePoints.push(scalar.codePointAt(0)!);
-      } else {
-        diacritics.push({ text: scalar, codePoints: [scalar.codePointAt(0)!] });
-      }
+      diacritics.push({ text: scalar, codePoints: [scalar.codePointAt(0)!] });
     } else baseScalars.push(scalar);
   }
   return { kind: "segment", base: baseScalars.join(""), diacritics, raw, span };

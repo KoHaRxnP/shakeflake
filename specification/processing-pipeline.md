@@ -32,7 +32,7 @@ Serialization / explicit normalization
 - A tie-bar cluster is emitted only for a contiguous lexical-atom–tie-bar–lexical-atom chain. Dangling or interrupted markers remain individual nodes.
 - A tone-symbol run is a contiguous lexical run. It does not claim a rising, falling, level, or other phonological contour.
 - Combining marks following a lexical atom remain attached as source-ordered Unicode marks. A combining mark with no preceding lexical atom is preserved as an `orphan-combining-mark` token and receives a warning; it is never silently reinterpreted as a base symbol. These are structural grouping rules only.
-- Inventory lookup reports records and their provenance; it does not upgrade unverified records.
+- Inventory lookup reports records and their provenance; it does not upgrade unverified records. `resolveInventoryMatches()` checks exact registered sequences across contiguous parser-token spans, bounded by the inventory's maximum registered scalar length. It returns every match, including overlaps and ambiguous candidates; it does not merge tokens, select a longest match, normalize text, or cross source gaps.
 - Analysis may expose only supported facts and must report their provenance.
 - Validation distinguishes errors from warnings and allows unknown/extended notation.
 - Serialization preserves the original source unless the caller explicitly requests a transformation.

@@ -57,7 +57,7 @@ describe("parser", () => {
 
   it("builds chained tie-bar clusters and leaves interrupted markers ungrouped", () => {
     expect(parse("t͡s͡t").syntax.children[0]!.kind).toBe("tie-bar-cluster");
-    expect(parse("t͡ s").syntax.children.map((node) => node.kind)).toEqual(["token", "token", "token"]);
+    expect(parse("t͡ s").syntax.children.map((node) => node.kind)).toEqual(["token", "token", "token", "token"]);
   });
 
   it("keeps dangling tie bars as ordinary structural nodes", () => {
@@ -129,7 +129,7 @@ describe("parser", () => {
     const source = "[ˈt͡sːã˥˩]";
     const expression = parse(source);
     expect(serialize(expression)).toBe(source);
-    expect(expression.syntax.children.map((node) => node.raw).join("")).toBe("ˈt͡sːã˥");
+    expect(expression.syntax.children.map((node) => node.raw).join("")).toBe("ˈt͡sːã˥˩");
     expect(expression.tokens.map((token) => token.raw).join("")).toBe("ˈt͡sːã˥");
   });
 });

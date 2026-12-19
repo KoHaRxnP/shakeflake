@@ -1,6 +1,6 @@
 import type { UnicodeDatabase } from "../unicode/database.js";
 import type { InventoryEntry, InventorySystem } from "./types.js";
-import type { DataSource, DatasetIdentity } from "../provenance.js";
+import type { ContentReview, DataSource, DatasetIdentity, SourceSnapshotEvidence } from "../provenance.js";
 import { validateDatasetIdentity } from "../provenance.js";
 import { codePointsOf } from "./types.js";
 import { fingerprintDatasetContent } from "../fingerprint.js";
@@ -10,6 +10,8 @@ export interface InventoryDatabaseInput {
   readonly dataset?: DatasetIdentity;
   readonly systems?: readonly InventorySystem[];
   readonly sources?: readonly DataSource[];
+  readonly sourceSnapshots?: readonly SourceSnapshotEvidence[];
+  readonly contentReviews?: readonly ContentReview[];
   readonly unicodeDatabase?: UnicodeDatabase;
 }
 
@@ -35,6 +37,10 @@ export interface InventoryDatabase {
   readonly entryCount: number;
   /** Largest registered sequence length measured in Unicode scalar values. */
   readonly maxSequenceCodePoints: number;
+  readonly sourceSnapshots: readonly SourceSnapshotEvidence[];
+  readonly contentReviews: readonly ContentReview[];
+  getSourceSnapshots(sourceId: string): readonly SourceSnapshotEvidence[];
+  getContentReviews(recordId: string): readonly ContentReview[];
   fingerprint(): Promise<string>;
   getById(id: string): InventoryEntry | null;
   findBySequence(sequence: string): readonly InventoryEntry[];
@@ -53,7 +59,7 @@ export interface InventoryDatabase {
 export function createInventoryDatabase(input: InventoryDatabaseInput): InventoryDatabase {
   const dataset = validateDatasetIdentity(input.dataset);
   const allowedSystems = new Set(input.systems ?? ["ipa", "extipa", "shared", "unclassified"]);
-  const knownSources = input.sources ? new Set(input.sources.map(source => source.id)) : null;
+  const knownSources = input.sources ? new Map(input.sources.map(source => [source.id, source])) : null;
   const byId = new Map<string, InventoryEntry>();
   const bySequence = new Map<string, InventoryEntry[]>();
   const byCodePoint = new Map<number, InventoryEntry[]>();
@@ -99,6 +105,44 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     bySystem.set(entry.system, systemEntries);
   }
 
+  const sourceSnapshots = Object.freeze([...(input.sourceSnapshots ?? [])].map(snapshot => {
+    if (!snapshot || typeof snapshot !== "object" || !knownSources?.has(snapshot.sourceId)) {
+      throw new Error("Source snapshot references an unknown source.");
+    }
+    const source = knownSources.get(snapshot.sourceId)!;
+    if (snapshot.sourceUrl !== source.url) throw new Error(`Source snapshot URL conflicts with source registry: ${snapshot.sourceId}`);
+    if (!/^[0-9a-f]{64}$/.test(snapshot.actualSha256) ||
+        (snapshot.expectedSha256 !== null && !/^[0-9a-f]{64}$/.test(snapshot.expectedSha256)) ||
+        !Number.isSafeInteger(snapshot.byteLength) || snapshot.byteLength < 0 ||
+        !Number.isFinite(Date.parse(snapshot.retrievedAt)) ||
+        !["not-checked", "matched", "mismatched"].includes(snapshot.integrityStatus)) {
+      throw new TypeError(`Invalid source snapshot evidence: ${snapshot.sourceId}`);
+    }
+    const expectedStatus = snapshot.expectedSha256 === null ? "not-checked"
+      : snapshot.actualSha256 === snapshot.expectedSha256 ? "matched" : "mismatched";
+    if (snapshot.integrityStatus !== expectedStatus) throw new Error("Source snapshot integrity status is inconsistent with its digests.");
+    return Object.freeze({ ...snapshot });
+  }));
+  const contentReviews = Object.freeze([...(input.contentReviews ?? [])].map(review => {
+    if (!review || typeof review !== "object" || !knownSources?.has(review.sourceId)) {
+      throw new Error("Content review references an unknown source.");
+    }
+    if (!byId.has(review.recordId)) throw new Error(`Content review references an unknown inventory record: ${review.recordId}`);
+    if (!["not-reviewed", "supported", "contradicted", "inconclusive"].includes(review.status) ||
+        typeof review.locator !== "string" || !review.locator.trim()) {
+      throw new TypeError("Invalid content review evidence.");
+    }
+    if (review.status === "not-reviewed") {
+      if (review.method !== null || review.reviewer !== null || review.reviewedAt !== null) {
+        throw new Error("Not-reviewed content cannot contain review claims.");
+      }
+    } else if (typeof review.method !== "string" || !review.method.trim() ||
+        typeof review.reviewer !== "string" || !review.reviewer.trim() ||
+        typeof review.reviewedAt !== "string" || !Number.isFinite(Date.parse(review.reviewedAt))) {
+      throw new Error("Reviewed content requires method, reviewer, and a valid timestamp.");
+    }
+    return Object.freeze({ ...review });
+  }));
   const freezeIndex = <K>(index: Map<K, InventoryEntry[]>) =>
     new Map([...index].map(([key, values]) => [key, Object.freeze([...values])] as const));
   const sequenceIndex = freezeIndex(bySequence);
@@ -110,6 +154,14 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     unicodeDatabase: input.unicodeDatabase ?? null,
     entryCount: byId.size,
     maxSequenceCodePoints,
+    sourceSnapshots,
+    contentReviews,
+    getSourceSnapshots(sourceId: string) {
+      return Object.freeze(sourceSnapshots.filter(snapshot => snapshot.sourceId === sourceId));
+    },
+    getContentReviews(recordId: string) {
+      return Object.freeze(contentReviews.filter(review => review.recordId === recordId));
+    },
     fingerprint() {
       const content = [...byId.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
       return fingerprintDatasetContent(content);

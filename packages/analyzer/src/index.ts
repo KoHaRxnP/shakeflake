@@ -244,9 +244,18 @@ export function resolveInventoryMatchesEnriched(
 }
 
 
+export interface AnalysisRuntimeIdentity {
+  /** Declared package versions for the code that participates in analysis. */
+  readonly analyzerVersion: string;
+  readonly coreVersion: string;
+  readonly dataVersion: string;
+}
+
 export interface AnalysisRecordMetadata {
   /** Exact parser package version used to produce the supplied expression. */
   readonly parserVersion: string;
+  /** Caller-supplied package versions; these are declarations, not binary attestations. */
+  readonly runtime?: AnalysisRuntimeIdentity;
   /** Caller-supplied parse options; include every non-default option used. */
   readonly parseOptions?: Readonly<Record<string, string | number | boolean | null>>;
 }
@@ -259,6 +268,8 @@ export interface ReproducibleAnalysisRecord {
     readonly notation: PhoneticExpression["notation"];
     readonly options: Readonly<Record<string, string | number | boolean | null>>;
   };
+  /** Optional for backwards compatibility; absent identities cannot be fully verified. */
+  readonly runtime?: AnalysisRuntimeIdentity;
   readonly datasets: AnalysisContextManifest;
 }
 
@@ -273,6 +284,14 @@ export async function createAnalysisRecord(
   metadata: AnalysisRecordMetadata
 ): Promise<ReproducibleAnalysisRecord> {
   if (!metadata.parserVersion.trim()) throw new TypeError("Parser version must be non-empty.");
+  if (metadata.runtime) {
+    for (const [key, value] of Object.entries(metadata.runtime)) {
+      if (!isNonEmptyString(value)) throw new TypeError(`Runtime package version "${key}" must be non-empty.`);
+    }
+    for (const key of ["analyzerVersion", "coreVersion", "dataVersion"]) {
+      if (!(key in metadata.runtime)) throw new TypeError(`Runtime identity is missing "${key}".`);
+    }
+  }
   const options = Object.freeze({ ...(metadata.parseOptions ?? {}) });
   for (const [key, value] of Object.entries(options)) {
     if (!key.trim() || (value !== null && !["string", "number", "boolean"].includes(typeof value)) ||
@@ -290,6 +309,7 @@ export async function createAnalysisRecord(
     schemaVersion: 1,
     input: Object.freeze({ source: expression.source, sha256: inputFingerprint }),
     parser: Object.freeze({ version: metadata.parserVersion, notation: expression.notation, options }),
+    ...(metadata.runtime ? { runtime: Object.freeze({ ...metadata.runtime }) } : {}),
     datasets
   });
 }
@@ -346,7 +366,7 @@ export type AnalysisArtifactVerification =
 export async function verifyAnalysisArtifact(
   artifact: AnalysisArtifact,
   context: AnalysisContext,
-  options: { readonly parserVersion: string }
+  options: { readonly parserVersion: string; readonly runtime?: AnalysisRuntimeIdentity }
 ): Promise<AnalysisArtifactVerification> {
   assertAnalysisArtifact(artifact);
   if (!isNonEmptyString(options.parserVersion)) {
@@ -358,6 +378,20 @@ export async function verifyAnalysisArtifact(
       status: "incompatible",
       differences: ["parser.version"]
     };
+  }
+  if (!artifact.record.runtime || !options.runtime) {
+    return {
+      status: "incompatible",
+      differences: ["runtime.identity"]
+    };
+  }
+  for (const key of ["analyzerVersion", "coreVersion", "dataVersion"] as const) {
+    if (artifact.record.runtime[key] !== options.runtime[key]) {
+      differences.push(`runtime.${key}`);
+    }
+  }
+  if (differences.length > 0) {
+    return { status: "incompatible", differences: Object.freeze(differences) };
   }
 
   const currentManifest = await context.createReproducibilityManifest();
@@ -499,6 +533,9 @@ function assertAnalysisArtifact(value: unknown): asserts value is AnalysisArtifa
       !isNonEmptyString(value.record.parser.version) ||
       !["ipa", "extipa", "unknown"].includes(String(value.record.parser.notation)) ||
       !isPlainRecord(value.record.parser.options) ||
+      (value.record.runtime !== undefined && (!isPlainRecord(value.record.runtime) ||
+        !["analyzerVersion", "coreVersion", "dataVersion"].every(key =>
+          isNonEmptyString(value.record.runtime[key])))) ||
       !Object.entries(value.record.parser.options).every(([key, item]) =>
         key.trim().length > 0 && (item === null || typeof item === "string" ||
           typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)))) ||

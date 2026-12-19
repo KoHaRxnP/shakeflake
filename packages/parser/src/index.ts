@@ -121,7 +121,7 @@ function deriveSyntaxTree(tokens: readonly PhoneticToken[], raw: string, bodyOff
         children.push({
           kind: "tie-bar-cluster", startTokenIndex: index, endTokenIndex: cursor, members,
           raw: members.map((member) => member.raw).join(""),
-          span: { start: members[0].span.start, end: members[members.length - 1].span.end }
+          span: { start: members[0]!.span.start, end: members[members.length - 1]!.span.end }
         });
         index = cursor + 1;
         continue;
@@ -150,7 +150,7 @@ function deriveSyntaxTree(tokens: readonly PhoneticToken[], raw: string, bodyOff
 function deriveRelations(tokens: readonly PhoneticToken[]): PhoneticRelation[] {
   const relations: PhoneticRelation[] = [];
   for (let index = 1; index < tokens.length - 1; index += 1) {
-    const token = tokens[index];
+    const token = tokens[index]!;
     if (token.kind === "structural" && token.role === "tie-bar" &&
         tokens[index - 1]!.kind === "segment" && tokens[index + 1]!.kind === "segment") {
       relations.push({
@@ -220,7 +220,7 @@ export function parse(source: string, options: ParseOptions = {}): PhoneticExpre
   tokens.forEach((token, index) => {
     if (token.kind !== "structural" || token.role !== "tie-bar") return;
     if (index === 0 || index + 1 >= tokens.length ||
-        tokens[index - 1].kind !== "segment" || tokens[index + 1].kind !== "segment") {
+        tokens[index - 1]!.kind !== "segment" || tokens[index + 1]!.kind !== "segment") {
       diagnostics.push({
         code: "DANGLING_TIE_BAR", severity: "warning",
         message: "Tie bar is not positioned between two segment tokens in the current structural model.",

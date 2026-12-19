@@ -5,7 +5,7 @@ import { INITIAL_INVENTORY } from "../packages/data/src/inventory/initial.js";
 import { createPhoneticAnnotationDatabase } from "../packages/data/src/phonetics/database.js";
 import { SOURCES } from "../packages/data/src/provenance.js";
 import type { InventoryEntry } from "../packages/data/src/inventory/types.js";
-import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, resolveInventoryMatches } from "../packages/analyzer/src/index.js";
+import { createAnalysisArtifact, createAnalysisContext, createAnalysisRecord, deserializeAnalysisArtifact, resolveInventoryMatches, serializeAnalysisArtifact } from "../packages/analyzer/src/index.js";
 
 describe("inventory sequence analysis", () => {
   const tiedAffricate: InventoryEntry = {
@@ -212,6 +212,51 @@ describe("inventory sequence analysis", () => {
     expect(artifact.result.diagnostics.some(item => item.code === "DANGLING_TIE_BAR")).toBe(true);
     expect(Object.isFrozen(artifact)).toBe(true);
     expect(Object.isFrozen(artifact.result.matches)).toBe(true);
+  });
+
+  it("round-trips analysis artifacts through validated canonical JSON", async () => {
+    const database = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY],
+      sources: SOURCES,
+      dataset: { id: "shakeflake.seed-inventory", version: "0.1.0", schemaVersion: "1" }
+    });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const artifact = await createAnalysisArtifact(context, parse("p͡", { notation: "ipa" }), {
+      parserVersion: "0.1.0",
+      parseOptions: { notation: "ipa" }
+    });
+    const serialized = await serializeAnalysisArtifact(artifact);
+    const restored = await deserializeAnalysisArtifact(serialized);
+    expect(restored).toEqual(artifact);
+    expect(await serializeAnalysisArtifact(restored)).toBe(serialized);
+  });
+
+  it("rejects malformed, unsupported, structurally invalid, and modified artifacts", async () => {
+    const database = createInventoryDatabase({ entries: [...INITIAL_INVENTORY], sources: SOURCES });
+    const context = createAnalysisContext({ inventory: database, sources: SOURCES });
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
+      parserVersion: "0.1.0"
+    });
+    const serialized = await serializeAnalysisArtifact(artifact);
+    await expect(deserializeAnalysisArtifact("{")).rejects.toThrow(/valid JSON/);
+
+    const envelope = JSON.parse(serialized) as Record<string, unknown>;
+    await expect(deserializeAnalysisArtifact(JSON.stringify({ ...envelope, formatVersion: 2 })))
+      .rejects.toThrow(/Unsupported/);
+
+    await expect(deserializeAnalysisArtifact(JSON.stringify({
+      ...envelope,
+      payload: { schemaVersion: 1 }
+    }))).rejects.toThrow(/structure/);
+
+    const changedPayload = structuredClone(envelope.payload) as {
+      record: { input: { source: string } };
+    };
+    changedPayload.record.input.source = "changed";
+    await expect(deserializeAnalysisArtifact(JSON.stringify({
+      ...envelope,
+      payload: changedPayload
+    }))).rejects.toThrow(/integrity check/);
   });
 
   it("returns no matches for an empty inventory", () => {

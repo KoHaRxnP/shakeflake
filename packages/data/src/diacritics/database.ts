@@ -164,7 +164,12 @@ export function createDiacriticApplicationDatabase(
     constraintCount: constraintIds.size,
     getById: (id: string) => byId.get(id) ?? null,
     findBySegment: (segmentIndex: number) => frozenSegments.get(segmentIndex) ?? [],
-    getConstraintsFor: (leftId: string, rightId: string) =>
-      frozenConstraints.get([leftId, rightId].join("\u0000")) ?? []
+    getConstraintsFor: (leftId: string, rightId: string) => {
+      const direct = frozenConstraints.get([leftId, rightId].join("\u0000")) ?? [];
+      if (leftId === rightId) return direct;
+      const reverse = frozenConstraints.get([rightId, leftId].join("\u0000")) ?? [];
+      const symmetricReverse = reverse.filter((constraint) => constraint.relation !== "left-before-right");
+      return symmetricReverse.length === 0 ? direct : Object.freeze([...direct, ...symmetricReverse]);
+    }
   });
 }

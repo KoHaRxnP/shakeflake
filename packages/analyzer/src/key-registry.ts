@@ -152,8 +152,8 @@ export async function verifySignedArtifactVerificationReportWithRegistry(
   if (typeof keyId !== "string") throw new TypeError("Signed report must include a key ID.");
   const record = registry.get(keyId);
   if (!record) return { status: "unknown-key", keyId };
-  if (!record.purposes.includes("verification-report-signing")) return { status: "wrong-purpose", keyId };
   const trust = evaluateVerificationKeyTrust(record, policy);
+  if (!record.purposes.includes("verification-report-signing")) return { status: "wrong-purpose", keyId, trust };
   const cryptographic = await verifySignedArtifactVerificationReport(signed, record.publicKey);
   if (cryptographic.status === "invalid") return { status: "invalid", keyId, trust };
   if (trust.status === "revoked") return { status: "revoked-key", keyId, trust };

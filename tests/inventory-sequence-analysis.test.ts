@@ -325,6 +325,45 @@ describe("inventory sequence analysis", () => {
     expect(database.maxSequenceCodePoints).toBe(0);
     expect(resolveInventoryMatches(parse("abc"), database)).toEqual([]);
   });
+  it("embeds source snapshots and content reviews in matched artifact candidates", async () => {
+    const { createSourceSnapshotEvidence, createContentReview } = await import("../packages/data/src/provenance.js");
+    const bytes = new TextEncoder().encode("authoritative chart snapshot");
+    const snapshot = await createSourceSnapshotEvidence({
+      source: SOURCES[0]!,
+      bytes,
+      expectedSha256: await (async () => {
+        const digest = await crypto.subtle.digest("SHA-256", bytes);
+        return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      })()
+    });
+    const entry = INITIAL_INVENTORY.find(item => item.sequence === "p")!;
+    const review = createContentReview({
+      sourceId: "ipa-chart",
+      recordId: entry.id,
+      locator: "Consonants table / Pulmonic consonants",
+      status: "supported",
+      method: "manual comparison against the cited chart",
+      reviewer: "test-reviewer",
+      reviewedAt: "2026-12-19T00:00:00.000Z"
+    });
+    const inventory = createInventoryDatabase({
+      entries: [...INITIAL_INVENTORY],
+      sources: SOURCES,
+      sourceSnapshots: [snapshot],
+      contentReviews: [review]
+    });
+    const context = createAnalysisContext({ inventory, sources: SOURCES });
+    const artifact = await createAnalysisArtifact(context, parse("p", { notation: "ipa" }), {
+      parserVersion: "0.1.0"
+    });
+    const candidate = artifact.result.matches[0]?.candidates[0];
+    expect(candidate?.sourceSnapshots).toEqual([snapshot]);
+    expect(candidate?.contentReviews).toEqual([review]);
+    const restored = await deserializeAnalysisArtifact(await serializeAnalysisArtifact(artifact));
+    expect(restored.result.matches[0]?.candidates[0]?.sourceSnapshots).toEqual([snapshot]);
+    expect(restored.result.matches[0]?.candidates[0]?.contentReviews).toEqual([review]);
+  });
+
   it("creates a fingerprint-bearing reproducibility manifest on demand", async () => {
     const database = createInventoryDatabase({
       entries: [...INITIAL_INVENTORY],

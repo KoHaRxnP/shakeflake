@@ -39,3 +39,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 | Dataset identity and analysis manifest | Initial implementation | Optional caller-declared IDs/versions/schema versions are exposed by immutable database metadata. Analysis contexts expose a frozen manifest with record counts, Unicode source metadata, filters, and source IDs. Identity coverage is explicitly partial when any included database lacks a declared identity; identities are not content hashes. |
 | Canonical content fingerprint | Initial implementation | Database fingerprints use SHA-256 over canonicalized semantic records; inventory, Unicode, phonetic, and diacritic datasets are supported. Analysis contexts asynchronously generate fingerprint-bearing manifests. This does not verify provenance claims or reproduce original source files. |
+
+
+| Reproducible analysis input record | Initial implementation | Captures exact source text, notation, caller-declared parser version/options, input SHA-256, and fingerprint-bearing dataset manifest. Parser options and version must be supplied by the caller; analysis outputs and runtime environment are not yet captured. |

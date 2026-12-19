@@ -115,7 +115,8 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     if (!/^[0-9a-f]{64}$/.test(snapshot.actualSha256) ||
         (snapshot.expectedSha256 !== null && !/^[0-9a-f]{64}$/.test(snapshot.expectedSha256)) ||
         !Number.isSafeInteger(snapshot.byteLength) || snapshot.byteLength < 0 ||
-        !Number.isFinite(Date.parse(snapshot.retrievedAt)) ||
+        !isIsoDateTime(snapshot.retrievedAt) ||
+        !(snapshot.mediaType === null || typeof snapshot.mediaType === "string") ||
         !["not-checked", "matched", "mismatched"].includes(snapshot.integrityStatus)) {
       throw new TypeError(`Invalid source snapshot evidence: ${snapshot.sourceId}`);
     }
@@ -143,7 +144,7 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
       }
     } else if (typeof review.method !== "string" || !review.method.trim() ||
         typeof review.reviewer !== "string" || !review.reviewer.trim() ||
-        typeof review.reviewedAt !== "string" || !Number.isFinite(Date.parse(review.reviewedAt))) {
+        typeof review.reviewedAt !== "string" || !isIsoDateTime(review.reviewedAt)) {
       throw new Error("Reviewed content requires method, reviewer, and a valid timestamp.");
     }
     return Object.freeze({ ...review });
@@ -226,4 +227,9 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
       });
     }
   });
+}
+
+function isIsoDateTime(value: string): boolean {
+  return /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(value) &&
+    Number.isFinite(Date.parse(value));
 }

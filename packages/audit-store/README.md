@@ -79,7 +79,7 @@ After independently confirming that all cooperating processes that may access th
 
 ## SQLite backup generations and retention
 
-`createSqliteBackupGeneration(source, directoryPath, { prefix?, retain? })` publishes and verifies a new generation before applying optional retention. Omit `retain` to disable pruning. When enabled, pruning considers only generations whose sidecar digest and SQLite integrity both verify; corrupt, incomplete, and unmanifested candidates remain available for inspection.
+`createSqliteBackupGeneration(source, directoryPath, { prefix?, retain? })` publishes and verifies a new generation before applying optional retention. Omit `retain` to disable pruning. When enabled, pruning considers only generations whose sidecar digest and SQLite integrity both verify; corrupt, incomplete, and unmanifested candidates remain available for inspection. Verified generations are ordered by the manifest creation timestamp, with filesystem modification time as a same-millisecond tie-breaker and generation ID as a deterministic fallback.
 
 Deletion removes the database file before its manifest. If database removal fails, the verification manifest remains beside the intact backup. If manifest removal fails after the database is gone, only an orphan sidecar remains; it cannot be mistaken for a usable generation. Any deletion failure is surfaced as an `AggregateError`, and successful removals are reported in `removedGenerations`. A partially completed retention pass may have removed some older generations before another deletion fails; it does not roll those deletions back.
 

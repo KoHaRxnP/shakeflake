@@ -1,4 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SqliteHttpAuditHeadService } from "../packages/audit-store/src/index.js";
 
@@ -78,24 +81,48 @@ describe("SqliteHttpAuditHeadService", () => {
       body: "{}"
     });
     expect((await service.handle(huge)).status).toBe(413);
+    const wrongType = new Request("https://audit.example.test/v1/audit-heads/shape/compare-and-swap", {
+      method: "POST", headers: { "x-principal": "alice", "idempotency-key": key("9"), "content-type": "text/plain" }, body: "{}"
+    });
+    expect((await service.handle(wrongType)).status).toBe(415);
     const malformed = request("shape", "POST", "alice", {
       expected: null, replacement: head("shape", 1, "a", "b"), extra: true
     }, key("6"));
     expect((await service.handle(malformed)).status).toBe(400);
   });
 
-  it("preserves the head and idempotency outcome when the service is reconstructed", async () => {
-    const db = new DatabaseSync(":memory:");
-    databases.push(db);
-    let service = new SqliteHttpAuditHeadService(db, {
-      authorize: () => ({ status: "authorized", principalId: "alice" })
-    });
-    const payload = { expected: null, replacement: head("reopen-http", 1, "a", "b") };
-    expect((await service.handle(request("reopen-http", "POST", "alice", payload, key("7")))).status).toBe(204);
-    service = new SqliteHttpAuditHeadService(db, {
-      authorize: () => ({ status: "authorized", principalId: "alice" })
-    });
-    expect((await service.handle(request("reopen-http", "POST", "alice", payload, key("7")))).status).toBe(204);
-    expect(await (await service.handle(request("reopen-http"))).json()).toMatchObject({ head: payload.replacement });
+  it("preserves the head and idempotency outcome across a file-backed database reopen", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-http-service-"));
+    const path = join(directory, "audit.sqlite");
+    try {
+      let db = new DatabaseSync(path);
+      let service = new SqliteHttpAuditHeadService(db, {
+        authorize: () => ({ status: "authorized", principalId: "alice" })
+      });
+      const payload = { expected: null, replacement: head("reopen-http", 1, "a", "b") };
+      expect((await service.handle(request("reopen-http", "POST", "alice", payload, key("7")))).status).toBe(204);
+      db.close();
+
+      db = new DatabaseSync(path);
+      service = new SqliteHttpAuditHeadService(db, {
+        authorize: () => ({ status: "authorized", principalId: "alice" })
+      });
+      expect((await service.handle(request("reopen-http", "POST", "alice", payload, key("7")))).status).toBe(204);
+      expect(await (await service.handle(request("reopen-http"))).json()).toMatchObject({ head: payload.replacement });
+      db.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rolls back the head update when idempotency persistence fails", async () => {
+    const { db, service } = setup();
+    db.exec(`CREATE TRIGGER reject_http_idempotency BEFORE INSERT ON shakeflake_http_audit_idempotency
+      BEGIN SELECT RAISE(ABORT, 'injected failure'); END;`);
+    const candidate = head("rollback-http", 1, "a", "b");
+    await expect(service.handle(request("rollback-http", "POST", "alice", {
+      expected: null, replacement: candidate
+    }, key("8")))).rejects.toThrow(/injected failure/);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM shakeflake_http_audit_heads").get()).toMatchObject({ count: 0 });
   });
 });

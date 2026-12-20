@@ -68,3 +68,10 @@ For an external anchor that supports compare-and-swap, implement `ExternalAuditH
 Call `commitExternalAnchoredAppend()` for a new append. Its order is: durable local stage, external-head CAS, local finalize. If the process stops between stages, call `resumeExternalAuditAppend()` on startup. Recovery finalizes if the anchor already advanced, retries CAS if it still equals the predecessor, and rejects any third state.
 
 This is a protocol contract, not a concrete journal backend. A journal backed by SQLite must store pending operations transactionally and enforce one pending append per log ID. Never implement the journal in memory if crash recovery is required. The external anchor must enforce CAS atomically on its side.
+
+
+## Filesystem operation locks
+
+Backup generation/retention and restore/recovery use cooperative local-filesystem locks. Stale locks are never automatically stolen. Use `inspectSqliteFilesystemLock(lockPath)` to inspect metadata; it does not infer PID liveness.
+
+After independently confirming that the owning process has stopped, an operator can release the exact inspected lock with `releaseStaleSqliteFilesystemLock({ lockPath, expectedOwnerToken, confirmation: "owner-process-confirmed-stopped" })`. The owner token prevents acting on a lock that changed after inspection. The implementation atomically quarantines the directory and rechecks its metadata and contents before removal. Unexpected contents are preserved. The confirmation is an operator attestation, not proof that a process is inactive; a mistaken confirmation can permit overlapping operations. Malformed/incomplete locks and failed quarantine restoration require manual intervention.

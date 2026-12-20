@@ -26,6 +26,34 @@ interface StoredIdempotencyResult {
   readonly responseBody: string;
 }
 
+async function readBoundedBody(request: Request, maxBytes: number): Promise<string> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new RangeError("request_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
 function json(status: number, value: unknown): Response {
   return Response.json(value, { status, headers: { "cache-control": "no-store" } });
 }
@@ -183,12 +211,11 @@ export class SqliteHttpAuditHeadService {
 
     let rawBody: string;
     try {
-      rawBody = await request.text();
-    } catch {
-      return json(400, { error: "invalid_body" });
-    }
-    if (new TextEncoder().encode(rawBody).byteLength > this.#maxBodyBytes) {
-      return json(413, { error: "request_too_large" });
+      rawBody = await readBoundedBody(request, this.#maxBodyBytes);
+    } catch (error) {
+      return error instanceof RangeError
+        ? json(413, { error: "request_too_large" })
+        : json(400, { error: "invalid_body" });
     }
 
     let payload: unknown;

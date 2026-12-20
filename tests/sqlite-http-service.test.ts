@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, inspectSqliteBackupRestoreState, listSqliteBackupGenerations, recoverSqliteBackupRestore, restoreSqliteBackup, SqliteHttpAuditHeadService, SqliteRecoveryManager, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, createSqliteBackupGeneration, SqliteFilesystemLockError, withSqliteFilesystemLock, HttpExternalAuditHeadCas, inspectSqliteBackupRestoreState, listSqliteBackupGenerations, recoverSqliteBackupRestore, restoreSqliteBackup, SqliteHttpAuditHeadService, SqliteRecoveryManager, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -389,6 +389,51 @@ describe("SqliteHttpAuditHeadService", () => {
       sourceDb.close();
       await expect(createSqliteBackupGeneration(sourceDb, directory, { prefix: "daily", retain: 1 })).rejects.toThrow();
       expect(readdirSync(directory).sort()).toEqual(beforeFailure);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("uses an exclusive fail-fast filesystem lock and releases it after completion", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-filesystem-lock-"));
+    const lockPath = join(directory, ".rotation.lock");
+    let releaseOperation!: () => void;
+    try {
+      const first = withSqliteFilesystemLock(lockPath, () =>
+        new Promise<void>(resolve => { releaseOperation = resolve; })
+      );
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(existsSync(lockPath)).toBe(true);
+      await expect(withSqliteFilesystemLock(lockPath, async () => undefined))
+        .rejects.toBeInstanceOf(SqliteFilesystemLockError);
+      releaseOperation();
+      await expect(first).resolves.toBeUndefined();
+      expect(existsSync(lockPath)).toBe(false);
+
+      await expect(withSqliteFilesystemLock(lockPath, async () => "released"))
+        .resolves.toBe("released");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("serializes concurrent backup generation and retention operations", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-lock-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    try {
+      source.exec("CREATE TABLE lock_test (value INTEGER)");
+      const outcomes = await Promise.allSettled([
+        createSqliteBackupGeneration(source, directory, { prefix: "locked", retain: 1 }),
+        createSqliteBackupGeneration(source, directory, { prefix: "locked", retain: 1 })
+      ]);
+      expect(outcomes.filter(result => result.status === "fulfilled")).toHaveLength(1);
+      const rejected = outcomes.find(result => result.status === "rejected");
+      expect(rejected?.status === "rejected" ? rejected.reason : null)
+        .toBeInstanceOf(SqliteFilesystemLockError);
+      expect((await listSqliteBackupGenerations(directory, { prefix: "locked" }))
+        .filter(generation => generation.status === "verified")).toHaveLength(1);
+      expect(existsSync(join(directory, ".locked.rotation.lock"))).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

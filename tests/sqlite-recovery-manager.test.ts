@@ -215,6 +215,51 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(entries.some(name => name.startsWith(".target.sqlite.restore-"))).toBe(false);
   });
 
+  it("treats the final journal as authoritative when a phase-update temp file remains", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { createHash, randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const stagedPath = join(directory, ".target.sqlite.restore-" + randomUUID() + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + randomUUID() + ".sqlite";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+    const staged = new DatabaseSync(stagedPath);
+    staged.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('replacement');");
+    staged.close();
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: createHash("sha256").update(await fs.readFile(stagedPath)).digest("hex")
+    };
+    const baseJournal = {
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      manifest
+    };
+    const journalPath = targetPath + ".restore-journal.json";
+    const updateTempPath = journalPath + ".tmp-" + randomUUID();
+    await fs.writeFile(journalPath, JSON.stringify({ ...baseJournal, phase: "prepared" }) + "\\n");
+    await fs.writeFile(updateTempPath, JSON.stringify({ ...baseJournal, phase: "previous-moved" }) + "\\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "rolled-back" });
+    const preserved = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(preserved.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { preserved.close(); }
+    await expect(fs.access(journalPath)).rejects.toThrow();
+    await expect(fs.access(stagedPath)).rejects.toThrow();
+    await expect(fs.access(updateTempPath)).rejects.toThrow();
+  });
+
   it("fails closed on a truncated restore journal and preserves every referenced artifact", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");

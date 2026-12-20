@@ -133,3 +133,7 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 | Authenticated principal identifier validation | Initial implementation | Rejects empty, oversized, or ASCII-control-containing principal IDs before idempotency scoping. Authentication is invoked per request through the host callback; token issuance, cryptographic verification, and key rotation remain host responsibilities. |
 
 | Idempotency retention maintenance | Initial implementation | Adds an explicit transactional pruning API with caller-supplied cutoff and bounded deterministic batches. No automatic expiry is enabled. Operators must retain outcomes for at least the documented client retry/recovery horizon; an unsafe cutoff can remove replay outcomes. |
+
+
+| SQLite HTTP service health | Initial implementation | `healthCheck()` runs `PRAGMA quick_check(1)` and checks the required tables/index; it reports bounded status values and does not expose database error details. |
+| SQLite HTTP service statistics | Initial implementation | `getStatistics(logId?)` reports audit-head and idempotency counts plus oldest/newest idempotency timestamps, without exposing principal IDs or keys. |

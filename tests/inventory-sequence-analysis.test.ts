@@ -1024,6 +1024,8 @@ describe("inventory sequence analysis", () => {
       createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
       createVerificationKeyRegistryAuditLogWithRegistry,
       appendVerificationKeyRegistryAuditLogWithRegistry,
+      appendVerificationKeyRegistryAuditLogWithRegistryCAS,
+      RegistryAuditHeadConflictError,
       verifyVerificationKeyRegistryAuditLogWithRegistry,
       serializeVerificationKeyRegistryAuditLog, deserializeVerificationKeyRegistryAuditLog,
       rotateVerificationKey
@@ -1061,7 +1063,16 @@ describe("inventory sequence analysis", () => {
       subject1, authorityB.privateKey, "audit-B",
       { createdAt: "2026-12-20T08:00:00.000Z", previousCheckpointDigest: check0.headCheckpointDigest }
     );
-    log = await appendVerificationKeyRegistryAuditLogWithRegistry(log, cp1, subject1, authority);
+    log = await appendVerificationKeyRegistryAuditLogWithRegistryCAS(
+      log, check0.headCheckpointDigest, 1, cp1, subject1, authority
+    );
+    const competingCheckpoint = await createVerificationKeyRegistryCheckpoint(
+      subject1, authorityB.privateKey, "audit-B",
+      { createdAt: "2026-12-20T08:00:30.000Z", previousCheckpointDigest: check0.headCheckpointDigest }
+    );
+    await expect(appendVerificationKeyRegistryAuditLogWithRegistryCAS(
+      log, check0.headCheckpointDigest, 1, competingCheckpoint, subject1, authority
+    )).rejects.toBeInstanceOf(RegistryAuditHeadConflictError);
     const rotatedAuthority = rotateVerificationKey(authority, "audit-A", {
       keyId: "audit-A2", publicKey: authorityA2.publicKey,
       purposes: ["registry-checkpoint-signing"], trust: "trusted"

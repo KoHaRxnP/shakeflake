@@ -91,3 +91,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Registry audit log persistence and append | Initial implementation | Adds immutable ordered audit-log entries pairing each signed checkpoint with its exact serialized registry snapshot. Genesis creation and append validate checkpoint signatures, predecessor linkage, snapshot digests, and append-only lifecycle history; canonical JSON persistence carries a SHA-256 integrity digest and restores immutable snapshots. Verification supports an independently pinned head. This is an application-level data structure, not transactional storage: callers must provide atomic durable writes, access controls, independent backup/head retention, and authority-key rotation handling. |
+
+
+| Multi-authority registry audit logs | Initial implementation | Adds authority-registry-backed audit-log creation, append, and verification. Different checkpoints may be signed by different keys with the dedicated checkpoint-signing purpose; each signer is checked against the caller-maintained authority registry and trust policy. Optional checkpoint-time trust evaluation supports historical verification across key rotation, but uses signer-asserted checkpoint timestamps rather than trusted timestamping. The original single-key API remains available. |

@@ -222,9 +222,9 @@ describe("SQLite recovery manager diagnostics", () => {
     const targetPath = join(directory, "target.sqlite");
     const stagedPath = join(directory, ".target.sqlite.restore-" + randomUUID() + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + randomUUID() + ".sqlite";
-    const target = new DatabaseSync(targetPath);
-    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
-    target.close();
+    const original = new DatabaseSync(rollbackPath);
+    original.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    original.close();
     const staged = new DatabaseSync(stagedPath);
     staged.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('replacement');");
     staged.close();
@@ -246,8 +246,8 @@ describe("SQLite recovery manager diagnostics", () => {
     };
     const journalPath = targetPath + ".restore-journal.json";
     const updateTempPath = journalPath + ".tmp-" + randomUUID();
-    await fs.writeFile(journalPath, JSON.stringify({ ...baseJournal, phase: "prepared" }) + "\\n");
-    await fs.writeFile(updateTempPath, JSON.stringify({ ...baseJournal, phase: "previous-moved" }) + "\\n");
+    await fs.writeFile(journalPath, JSON.stringify({ ...baseJournal, phase: "prepared" }) + "\n");
+    await fs.writeFile(updateTempPath, JSON.stringify({ ...baseJournal, phase: "previous-moved" }) + "\n");
 
     const manager = new SqliteRecoveryManager(directory);
     await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "rolled-back" });

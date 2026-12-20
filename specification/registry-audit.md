@@ -148,3 +148,10 @@ Authenticated principal identifiers are bounded to 256 characters and reject ASC
 ### Idempotency retention maintenance
 
 The HTTP service exposes an explicit, bounded `pruneIdempotencyRecords(olderThan, limit)` maintenance operation. It deletes only rows strictly older than the caller-supplied timestamp, in deterministic batches of at most 10,000 rows, within a SQLite write transaction. No automatic expiry or background pruning is performed. Operators must set the cutoff beyond the maximum supported client retry and crash-recovery horizon; pruning earlier can cause a replay to be treated as a stale predecessor instead of returning its original stored outcome. The service does not infer a safe retention period because that depends on deployment retry policies and operational recovery procedures.
+
+
+### SQLite service health and operational statistics
+
+`SqliteHttpAuditHeadService.healthCheck()` runs SQLite's bounded `PRAGMA quick_check(1)` and verifies that the two service tables and the idempotency-retention index exist. It returns only `healthy/unhealthy` plus integrity/schema status enums; database exception text is not exposed. This is an operational diagnostic, not a full forensic integrity proof or a replacement for restore testing.
+
+`getStatistics(logId?)` reports the number of audit heads, idempotency outcomes, and oldest/newest idempotency timestamps, optionally scoped to one log. It deliberately excludes principal IDs and idempotency keys. Statistics are a point-in-time observation and are not a transactionally consistent snapshot across concurrent writers.

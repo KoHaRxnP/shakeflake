@@ -40,8 +40,7 @@ export function createBearerAuditHeadAuthorizer(
     const match = authorization?.match(/^Bearer ([^\s]+)$/i);
     if (!match) return { status: "unauthenticated" };
 
-    let principal: AuditHeadAuthenticatedPrincipal | null;
-    principal = await options.authenticate(match[1]!, request);
+    const principal = await options.authenticate(match[1]!, request);
     if (!principal || typeof principal.id !== "string" || !principal.id.trim()) {
       return { status: "unauthenticated" };
     }

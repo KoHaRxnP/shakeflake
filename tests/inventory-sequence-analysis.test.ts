@@ -440,7 +440,8 @@ describe("inventory sequence analysis", () => {
       parserVersion: "0.1.0", runtime, verifierVersion: "0.1.0",
       signature: { cryptographicStatus: "valid", keyId: "fixture-key", keyTrust: "trusted" }
     });
-    expect(trusted.overallStatus).toBe("verified");
+    // Without source snapshots and record-level reviews, trusted signing alone is partial verification.
+    expect(trusted.overallStatus).toBe("partially-verified");
     const revoked = await createArtifactVerificationReport(artifact, context, {
       parserVersion: "0.1.0", runtime, verifierVersion: "0.1.0",
       signature: { cryptographicStatus: "valid", keyId: "fixture-key", keyTrust: "revoked" }

@@ -256,6 +256,14 @@ export async function recoverSqliteBackupRestore(
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
 
+  // In the prepared phase the old target has not yet been moved. Its continued
+  // presence with no rollback file is therefore a safe pre-install state.
+  if (journal.hadPreviousTarget && targetExists && !rollbackExists && journal.phase === "prepared") {
+    try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
+    await unlink(journalPath);
+    return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
+  }
+
   if (!journal.hadPreviousTarget && !targetExists) {
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);

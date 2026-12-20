@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { HttpExternalAuditHeadCas, SqliteHttpAuditHeadService } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, HttpExternalAuditHeadCas, SqliteHttpAuditHeadService } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -297,6 +297,41 @@ describe("SqliteHttpAuditHeadService", () => {
       expect(await (await service.handle(request("reopen-http"))).json()).toMatchObject({ head: payload.replacement });
       db.close();
     } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("creates an integrity-checked online backup that can be reopened as a restored service", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-http-backup-"));
+    const sourcePath = join(directory, "source.sqlite");
+    const backupPath = join(directory, "backup.sqlite");
+    const sourceDb = new DatabaseSync(sourcePath);
+    try {
+      const sourceService = new SqliteHttpAuditHeadService(sourceDb, {
+        authorize: () => ({ status: "authorized", principalId: "backup-test" })
+      });
+      const payload = { expected: null, replacement: head("backup-restore", 1, "a", "b") };
+      expect((await sourceService.handle(request("backup-restore", "POST", "operator", payload, key("7")))).status).toBe(204);
+
+      const result = await backupSqliteDatabase(sourceDb, backupPath);
+      expect(result.integrity).toBe("ok");
+      expect(result.pagesCopied).toBeGreaterThan(0);
+
+      const restoredDb = new DatabaseSync(backupPath);
+      try {
+        const restoredService = new SqliteHttpAuditHeadService(restoredDb, {
+          authorize: () => ({ status: "authorized", principalId: "backup-test" })
+        });
+        expect(restoredService.healthCheck()).toEqual({ status: "healthy", integrity: "ok", schema: "ok" });
+        expect(await (await restoredService.handle(request("backup-restore"))).json())
+          .toMatchObject({ head: payload.replacement });
+        expect((await restoredService.handle(request("backup-restore", "POST", "operator", payload, key("7")))).status)
+          .toBe(204);
+      } finally {
+        restoredDb.close();
+      }
+    } finally {
+      sourceDb.close();
       rmSync(directory, { recursive: true, force: true });
     }
   });

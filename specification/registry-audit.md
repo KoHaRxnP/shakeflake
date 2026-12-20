@@ -60,3 +60,8 @@ The database transaction in step 7 is essential. The library's CAS API is an in-
 ## Limits
 
 This protocol does not provide a certificate chain, public transparency log, trusted timestamping, hardware-backed key custody, authenticated revocation feed, distributed consensus, or automatic durable storage. The application must define log-ID allocation, key custody, authorization, backup/retention, external anchor access control, transaction isolation, and recovery procedures. If the independent anchor is unavailable, the application must not silently accept an unpinned older receipt chain as current.
+
+
+## Recovery gate implementation
+
+`@shakeflake/audit-store` exposes `ExternalAuditHeadAnchor` and `loadAuditStateWithExternalAnchor`. Recovery returns local state only if an independently supplied anchor reports the same log ID, entry count, checkpoint head, and receipt head. A missing or mismatched anchor rejects recovery. The gate does not replace cryptographic deserialization and signature verification. It is read-only because SQLite and an external service do not share an atomic transaction by default; append coordination must be designed for the selected external provider.

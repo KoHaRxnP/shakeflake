@@ -394,7 +394,13 @@ export async function restoreSqliteBackup(
     }
 
     await copyFile(source, stagedPath);
-    await verifySqliteBackup(stagedPath, manifestPath);
+    // Bind the staged bytes to the exact manifest snapshot verified above.
+    // Re-reading manifestPath here would permit a manifest replacement between
+    // source verification and staging to change the restore's trust basis.
+    if (await hashFile(stagedPath) !== manifest.sha256) {
+      throw new Error("Staged SQLite backup SHA-256 digest does not match the verified manifest snapshot.");
+    }
+    await assertSqliteIntegrity(stagedPath);
     hadPreviousTarget = await exists(target);
     const journal: SqliteRestoreJournal = Object.freeze({
       format: "shakeflake-sqlite-restore-journal",

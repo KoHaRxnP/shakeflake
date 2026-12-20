@@ -1,7 +1,7 @@
 import {
   inspectSqliteBackupRestoreState,
   recoverSqliteBackupRestore,
-  restoreSqliteBackup,
+  restoreSqliteBackup,\n  rollbackSqliteBackup,
   type SqliteBackupRestoreRecoveryResult,
   type SqliteBackupRestoreResult,
   type SqliteBackupRestoreState,
@@ -109,6 +109,17 @@ export class SqliteRecoveryManager {
         generation.manifestPath
       );
     });
+  }
+
+  /** Explicitly restore one exact retained rollback file; both current and source states remain recoverable. */
+  rollback(targetPath: string, rollbackPath: string): Promise<SqliteBackupRestoreResult> {
+    if (typeof targetPath !== "string" || !targetPath.trim()) {
+      throw new TypeError("targetPath must be a non-empty path.");
+    }
+    if (typeof rollbackPath !== "string" || !rollbackPath.trim()) {
+      throw new TypeError("rollbackPath must be a non-empty exact path.");
+    }
+    return rollbackSqliteBackup(targetPath, rollbackPath);
   }
 
   /** Explicitly reconcile a target's interrupted restore; inspect() never does this. */

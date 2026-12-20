@@ -1,10 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, HttpExternalAuditHeadCas, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -362,6 +362,32 @@ describe("SqliteHttpAuditHeadService", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+  it("retains only the requested newest verified backup generations", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-generations-"));
+    const sourceDb = new DatabaseSync(":memory:");
+    databases.push(sourceDb);
+    try {
+      new SqliteHttpAuditHeadService(sourceDb, {
+        authorize: () => ({ status: "authorized", principalId: "generation-test" })
+      });
+      const first = await createSqliteBackupGeneration(sourceDb, directory, { prefix: "daily" });
+      expect(first.removedGenerations).toEqual([]);
+      expect(await verifySqliteBackup(first.destinationPath)).toMatchObject({ sha256: first.sha256 });
+
+      const second = await createSqliteBackupGeneration(sourceDb, directory, { prefix: "daily", retain: 1 });
+      expect(second.removedGenerations).toEqual([first.generationId + ".sqlite"]);
+      expect(readdirSync(directory).sort()).toEqual([
+        second.generationId + ".sqlite",
+        second.generationId + ".sqlite.manifest.json"
+      ]);
+      await expect(verifySqliteBackup(first.destinationPath)).rejects.toThrow();
+      expect(await verifySqliteBackup(second.destinationPath)).toMatchObject({ sha256: second.sha256 });
+      expect(() => createSqliteBackupGeneration(sourceDb, directory, { retain: 0 })).toThrow;
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("reports SQLite integrity and required schema health", () => {
     const { db, service } = setup();
     expect(service.healthCheck()).toEqual({ status: "healthy", integrity: "ok", schema: "ok" });

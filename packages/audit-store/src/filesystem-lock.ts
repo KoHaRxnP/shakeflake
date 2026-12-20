@@ -41,6 +41,75 @@ async function syncDirectory(path: string): Promise<void> {
  * operators must inspect the owner and remove a lock only after confirming
  * that its process is no longer active. Network filesystem semantics vary.
  */
+export type SqliteFilesystemLockInspection =
+  | { readonly status: "missing"; readonly lockPath: string }
+  | { readonly status: "valid"; readonly lockPath: string; readonly owner: SqliteFilesystemLockOwner }
+  | { readonly status: "incomplete" | "malformed" | "unreadable"; readonly lockPath: string };
+
+/**
+ * Inspect lock metadata without attempting to infer whether its PID is alive.
+ * PID liveness is not a safe stale-lock test because PIDs can be reused and
+ * process namespaces differ in containers.
+ */
+export async function inspectSqliteFilesystemLock(
+  lockPath: string
+): Promise<SqliteFilesystemLockInspection> {
+  if (typeof lockPath !== "string" || !lockPath.trim()) {
+    throw new TypeError("lockPath must be a non-empty path.");
+  }
+  const absoluteLockPath = resolve(lockPath);
+  let raw: string;
+  try {
+    raw = await readFile(resolve(absoluteLockPath, "owner.json"), "utf8");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      try {
+        await access(absoluteLockPath);
+        return Object.freeze({ status: "incomplete", lockPath: absoluteLockPath });
+      } catch (directoryError) {
+        if ((directoryError as NodeJS.ErrnoException).code === "ENOENT") {
+          return Object.freeze({ status: "missing", lockPath: absoluteLockPath });
+        }
+        return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
+      }
+    }
+    return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
+  }
+
+  let value: unknown;
+  try { value = JSON.parse(raw); }
+  catch { return Object.freeze({ status: "malformed", lockPath: absoluteLockPath }); }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return Object.freeze({ status: "malformed", lockPath: absoluteLockPath });
+  }
+  const owner = value as Record<string, unknown>;
+  if (Object.keys(owner).sort().join(",") !== "createdAt,format,pid,token,version"
+    || owner.format !== "shakeflake-filesystem-lock"
+    || owner.version !== 1
+    || typeof owner.token !== "string" || !/^[0-9a-f-]{36}$/i.test(owner.token)
+    || !Number.isSafeInteger(owner.pid) || (owner.pid as number) < 1
+    || typeof owner.createdAt !== "string" || !Number.isFinite(Date.parse(owner.createdAt))) {
+    return Object.freeze({ status: "malformed", lockPath: absoluteLockPath });
+  }
+  return Object.freeze({
+    status: "valid",
+    lockPath: absoluteLockPath,
+    owner: Object.freeze({
+      format: "shakeflake-filesystem-lock",
+      version: 1,
+      token: owner.token,
+      pid: owner.pid as number,
+      createdAt: owner.createdAt
+    })
+  });
+}
+
+/**
+ * Run one operation under an exclusive, fail-fast directory lock.
+ * Stale locks are never stolen. Inspect metadata with inspectSqliteFilesystemLock
+ * and require out-of-band operator confirmation before manually removing one.
+ */
 export async function withSqliteFilesystemLock<T>(
   lockPath: string,
   operation: () => Promise<T>
@@ -71,10 +140,12 @@ export async function withSqliteFilesystemLock<T>(
   });
   const ownerPath = resolve(absoluteLockPath, "owner.json");
   let acquired = false;
+  let result: T | undefined;
+  let operationError: unknown;
   try {
     const handle = await open(ownerPath, "wx");
     try {
-      await handle.writeFile(JSON.stringify(owner) + "\n", "utf8");
+      await handle.writeFile(JSON.stringify(owner) + "\\n", "utf8");
       await handle.sync();
     } finally {
       await handle.close();
@@ -82,9 +153,14 @@ export async function withSqliteFilesystemLock<T>(
     await syncDirectory(absoluteLockPath);
     await syncDirectory(parent);
     acquired = true;
+    try { result = await operation(); }
+    catch (error) { operationError = error; }
+  } catch (error) {
+    operationError = error;
+  }
 
-    return await operation();
-  } finally {
+  let releaseError: unknown;
+  try {
     if (acquired) {
       const raw = await readFile(ownerPath, "utf8");
       let current: unknown;
@@ -98,9 +174,25 @@ export async function withSqliteFilesystemLock<T>(
       await rmdir(absoluteLockPath);
       await syncDirectory(parent);
     } else {
-      // A partially created lock is retained if cleanup cannot be proven safe.
-      try { await unlink(ownerPath); } catch { /* no owner file may have been created */ }
+      // Only remove the directory if it is still empty or contains our owner file.
+      try {
+        const raw = await readFile(ownerPath, "utf8");
+        const current: unknown = JSON.parse(raw);
+        if (typeof current === "object" && current !== null
+          && (current as Record<string, unknown>).token === owner.token) {
+          await unlink(ownerPath);
+        }
+      } catch { /* preserve incomplete or unexpected lock state */ }
       try { await rmdir(absoluteLockPath); } catch { /* preserve unexpected occupants */ }
     }
+  } catch (error) {
+    releaseError = error;
   }
+
+  if (operationError !== undefined && releaseError !== undefined) {
+    throw new AggregateError([operationError, releaseError], "Filesystem lock operation and release both failed.");
+  }
+  if (operationError !== undefined) throw operationError;
+  if (releaseError !== undefined) throw releaseError;
+  return result as T;
 }

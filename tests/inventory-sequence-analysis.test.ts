@@ -973,4 +973,49 @@ describe("inventory sequence analysis", () => {
     )).status).toBe("history-regression");
   });
 
+
+  it("persists, appends, restores, and verifies a registry audit log", async () => {
+    const {
+      createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
+      createVerificationKeyRegistryAuditLog, appendVerificationKeyRegistryAuditLog,
+      serializeVerificationKeyRegistryAuditLog, deserializeVerificationKeyRegistryAuditLog,
+      verifyVerificationKeyRegistryAuditLog, revokeVerificationKey
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const authority = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const subject = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const firstRegistry = createVerificationKeyRegistry([{
+      keyId: "audit-subject", publicKey: subject.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }]);
+    const firstCheckpoint = await createVerificationKeyRegistryCheckpoint(
+      firstRegistry, authority.privateKey, "audit-authority",
+      { createdAt: "2026-12-20T06:00:00.000Z" }
+    );
+    let log = await createVerificationKeyRegistryAuditLog(firstCheckpoint, firstRegistry, authority.publicKey);
+    const secondRegistry = revokeVerificationKey(firstRegistry, "audit-subject", {
+      revokedAt: "2026-12-20T07:00:00.000Z", reason: "Audit-log append test"
+    });
+    const firstCheck = await verifyVerificationKeyRegistryAuditLog(log, authority.publicKey);
+    if (firstCheck.status !== "valid" || !firstCheck.headCheckpointDigest) {
+      throw new Error("Expected valid audit log genesis.");
+    }
+    const secondCheckpoint = await createVerificationKeyRegistryCheckpoint(
+      secondRegistry, authority.privateKey, "audit-authority",
+      { createdAt: "2026-12-20T08:00:00.000Z", previousCheckpointDigest: firstCheck.headCheckpointDigest }
+    );
+    log = await appendVerificationKeyRegistryAuditLog(log, secondCheckpoint, secondRegistry, authority.publicKey);
+    const serialized = await serializeVerificationKeyRegistryAuditLog(log);
+    const restored = await deserializeVerificationKeyRegistryAuditLog(serialized);
+    expect(await verifyVerificationKeyRegistryAuditLog(restored, authority.publicKey)).toMatchObject({
+      status: "valid", entryCount: 2, verifiedEntryCount: 2
+    });
+    expect(() => JSON.parse(serialized)).not.toThrow();
+    const altered = serialized.replace("Audit-log append test", "Altered append test");
+    await expect(deserializeVerificationKeyRegistryAuditLog(altered)).rejects.toThrow(/integrity/i);
+  });
+
 });

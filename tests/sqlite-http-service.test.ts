@@ -400,8 +400,9 @@ describe("SqliteHttpAuditHeadService", () => {
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
     const journalPath = targetPath + ".restore-journal.json";
-    const stagedPath = join(directory, "staged.tmp");
-    const rollbackPath = targetPath + ".rollback-test.sqlite";
+    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
     try {
       source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
       source.prepare("INSERT INTO sample VALUES (?)").run("backup");

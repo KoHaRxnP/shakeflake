@@ -52,6 +52,10 @@ export class SqliteExternalAuditHeadCas implements ExternalAuditHeadCas, Externa
 
   async read(logId: string): Promise<ExternalAuditHead | null> {
     if (!logId.trim()) throw new TypeError("logId must be non-empty.");
+    return this.#read(logId);
+  }
+
+  #read(logId: string): ExternalAuditHead | null {
     const row = this.#db.prepare(`
       SELECT log_id, entry_count, checkpoint_head_digest, receipt_head_digest
       FROM shakeflake_external_audit_heads WHERE log_id = ?
@@ -66,7 +70,6 @@ export class SqliteExternalAuditHeadCas implements ExternalAuditHeadCas, Externa
     validateHead(head);
     return head;
   }
-
   async compareAndSwap(
     logId: string,
     expected: ExternalAuditHead | null,
@@ -88,7 +91,7 @@ export class SqliteExternalAuditHeadCas implements ExternalAuditHeadCas, Externa
 
     this.#db.exec("BEGIN IMMEDIATE");
     try {
-      const current = await this.read(logId);
+      const current = this.#read(logId);
       if (!sameHead(current, expected)) {
         this.#db.exec("ROLLBACK");
         return false;

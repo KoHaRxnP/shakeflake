@@ -10,7 +10,7 @@ Shakeflake is being built as a Unicode-aware foundation for representing, parsin
 - `packages/core` — shared data model and Unicode utilities.
 - `packages/parser` — loss-preserving transcription parser.
 - `packages/analyzer` — feature analysis over explicitly known data.
-- `packages/audit-store` — transactional SQLite persistence, crash-resumable append journaling, external-head CAS, and HTTP service adapters.
+- `packages/audit-store` — transactional SQLite persistence, crash-resumable append journaling, external-head CAS, HTTP service adapters, and verified online backups.
 - `packages/validator` — structural and inventory-aware diagnostics.
 - `specification/` — language-independent project specifications.
 - `tests/` — conformance and Unicode regression suites.
@@ -18,6 +18,8 @@ Shakeflake is being built as a Unicode-aware foundation for representing, parsin
 ## Status
 
 Early development. The initial parser is deliberately conservative: it preserves unknown symbols rather than guessing their phonetic meaning. The initial inventory is not yet a claim of complete IPA/extIPA coverage.
+
+Node.js `>=22.16.0` is required. The audit-store online backup helper uses the native `node:sqlite` backup API.
 
 ## Development
 

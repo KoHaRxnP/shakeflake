@@ -49,8 +49,10 @@ function validateCandidate(candidate: PendingExternalAuditAppend): void {
     throw new TypeError("Candidate state and replacement external head must describe the same audit head.");
   }
   if (expected && (expected.logId !== replacement.logId ||
-      replacement.entryCount !== expected.entryCount + 1)) {
-    throw new TypeError("Append must preserve log identity and advance entry count by exactly one.");
+      replacement.entryCount !== expected.entryCount + 1 ||
+      replacement.checkpointHeadDigest === expected.checkpointHeadDigest ||
+      replacement.receiptHeadDigest === expected.receiptHeadDigest)) {
+    throw new TypeError("Append must preserve log identity, advance entry count, and advance both signed heads.");
   }
   if (!expected && replacement.entryCount !== 1) {
     throw new TypeError("Genesis must have entryCount 1.");

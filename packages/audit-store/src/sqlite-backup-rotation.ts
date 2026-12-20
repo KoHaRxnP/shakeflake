@@ -23,7 +23,7 @@ const GENERATION_SUFFIX = /^(.+)-(\d{8}T\d{9}Z)-([a-f0-9-]{36})\.sqlite$/;
  * Create and verify a uniquely named backup generation before applying optional
  * retention. Invalid or incomplete older generations are never selected for
  * deletion. Retention is opt-in; no files are pruned when retain is omitted.
- * Callers must serialize concurrent rotations targeting the same directory.
+ * Concurrent rotations targeting the same directory/prefix are serialized by a fail-fast filesystem lock.
  */
 async function createSqliteBackupGenerationUnlocked(
   source: DatabaseSync,

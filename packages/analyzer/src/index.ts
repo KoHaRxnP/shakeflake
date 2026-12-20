@@ -953,5 +953,5 @@ export {
   deserializeVerificationKeyRegistryCheckpoint
 } from "./key-registry.js";
 
-export { verifyVerificationKeyRegistryCheckpointChain } from "./key-registry.js";
-export type { RegistryCheckpointChainVerification } from "./key-registry.js";
+export { verifyVerificationKeyRegistryCheckpointChain, verifyVerificationKeyRegistryCheckpointChainWithRegistry } from "./key-registry.js";
+export type { RegistryCheckpointChainVerification, RegistryCheckpointAuthorityChainVerification } from "./key-registry.js";

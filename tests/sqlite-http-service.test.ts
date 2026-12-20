@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -493,6 +493,62 @@ describe("SqliteHttpAuditHeadService", () => {
       expect(readFileSync(rollbackPath, "utf8")).toBe("not a SQLite database");
       expect(existsSync(journalPath)).toBe(true);
       expect(existsSync(stagedPath)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the restore journal and retries when target removal blocks rollback", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-retry-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const journalPath = targetPath + ".restore-journal.json";
+    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      await backupSqliteDatabase(source, backupPath);
+      const manifest = await verifySqliteBackup(backupPath);
+
+      const rollback = new DatabaseSync(rollbackPath);
+      rollback.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      rollback.prepare("INSERT INTO sample VALUES (?)").run("original");
+      rollback.close();
+      mkdirSync(targetPath);
+      writeFileSync(stagedPath, "incomplete staged candidate");
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "previous-moved",
+        manifest
+      }));
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "manual-intervention",
+        rollbackPath,
+        reason: expect.stringContaining("could not be completed")
+      });
+      expect(existsSync(targetPath)).toBe(true);
+      expect(existsSync(rollbackPath)).toBe(true);
+      expect(existsSync(journalPath)).toBe(true);
+      expect(existsSync(stagedPath)).toBe(true);
+
+      rmSync(targetPath, { recursive: true });
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "rolled-back"
+      });
+      const restored = new DatabaseSync(targetPath, { readOnly: true });
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+      restored.close();
+      expect(existsSync(journalPath)).toBe(false);
+      expect(existsSync(rollbackPath)).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -95,8 +95,21 @@ describe("HttpExternalAuditHeadCas", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("requires HTTPS outside loopback", () => {
+  it("rejects malformed successful responses and server failures", async () => {
+    const malformedFetch: typeof fetch = async () => Response.json({
+      head: { logId: "malformed", entryCount: "one", checkpointHeadDigest: "x", receiptHeadDigest: "y" }
+    });
+    const malformed = new HttpExternalAuditHeadCas("https://audit.example.test", { fetch: malformedFetch });
+    await expect(malformed.read("malformed")).rejects.toThrow(/malformed/);
+
+    const unavailableFetch: typeof fetch = async () => new Response(null, { status: 503 });
+    const unavailable = new HttpExternalAuditHeadCas("https://audit.example.test", { fetch: unavailableFetch });
+    await expect(unavailable.read("unavailable")).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("requires HTTPS outside loopback and rejects embedded credentials", () => {
     expect(() => new HttpExternalAuditHeadCas("http://audit.example.test")).toThrow(/HTTPS/);
+    expect(() => new HttpExternalAuditHeadCas("http://user:secret@localhost:8080")).toThrow(/credentials/);
     expect(() => new HttpExternalAuditHeadCas("http://localhost:8080")).not.toThrow();
   });
 });

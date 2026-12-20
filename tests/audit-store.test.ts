@@ -30,7 +30,7 @@ describe("SQLite registry audit store", () => {
       expect(saved.revision).toBe(1);
       store.close();
       store = new SqliteRegistryAuditStore(new DatabaseSync(filename));
-      expect(store.read(genesis.logId)).toMatchObject({
+      expect(store!.read(genesis.logId)).toMatchObject({
         logId: genesis.logId,
         entryCount: 1,
         receiptHeadDigest: genesis.receiptHeadDigest
@@ -56,7 +56,7 @@ describe("SQLite registry audit store", () => {
     };
     store.append(next);
     expect(() => store.append(next)).toThrow(AuditStoreConflictError);
-    expect(store.read(genesis.logId)).toMatchObject({
+    expect(store!.read(genesis.logId)).toMatchObject({
       revision: 2,
       entryCount: 2,
       receiptHeadDigest: "d".repeat(64)
@@ -83,7 +83,7 @@ describe("SQLite registry audit store", () => {
       serializedReceipts: JSON.stringify(["receipt-1", "receipt-2"])
     };
     expect(() => store!.append(candidate)).toThrow(/simulated storage failure/);
-    expect(store.read(genesis.logId)).toMatchObject({
+    expect(store!.read(genesis.logId)).toMatchObject({
       revision: 1,
       entryCount: 1,
       checkpointHeadDigest: genesis.checkpointHeadDigest,
@@ -96,6 +96,6 @@ describe("SQLite registry audit store", () => {
     store = new SqliteRegistryAuditStore(db);
     store.append(genesis);
     db.prepare("DELETE FROM shakeflake_audit_heads WHERE log_id = ?").run(genesis.logId);
-    expect(() => store.read(genesis.logId)).toThrow(/disagree/);
+    expect(() => store!.read(genesis.logId)).toThrow(/disagree/);
   });
 });

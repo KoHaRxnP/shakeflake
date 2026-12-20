@@ -34,7 +34,9 @@ function request(logId: string, method = "GET", principal = "operator", body?: u
 const key = (n: string) => n.repeat(64);
 
 afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
+  for (const db of databases.splice(0)) {
+    try { db.close(); } catch { /* a test may already have closed the connection */ }
+  }
 });
 
 describe("SqliteHttpAuditHeadService", () => {

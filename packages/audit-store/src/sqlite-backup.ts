@@ -258,6 +258,19 @@ export async function recoverSqliteBackupRestore(
   }
 
   if (journal.hadPreviousTarget && rollbackExists) {
+    // Never replace the target with an untrusted path occupant (for example,
+    // a directory or truncated file) merely because the rollback name exists.
+    // Validate before deleting or renaming anything so failure is non-mutating.
+    try {
+      await assertSqliteIntegrity(journal.rollbackPath);
+    } catch {
+      return Object.freeze({
+        status: "manual-intervention",
+        targetPath: target,
+        rollbackPath: journal.rollbackPath,
+        reason: "The retained rollback candidate failed SQLite integrity validation; no files were changed."
+      });
+    }
     if (targetExists) await unlink(target);
     await rename(journal.rollbackPath, target);
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }

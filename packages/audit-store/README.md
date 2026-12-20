@@ -99,3 +99,8 @@ Rotation is serialized by a cooperative directory/prefix lock. `listSqliteBackup
 ### Retained rollback file inventory
 
 When `inspect(targetPath)` receives a target, its `rollbackFiles` field lists matching retained rollback databases. Each candidate is checked with SQLite `quick_check(1)`; valid candidates also receive a freshly computed SHA-256 digest and byte size. This is a read-only, point-in-time inventory. The digest is an observation, not a previously anchored expected value, and SQLite integrity does not prove that a candidate is the historically correct prior database. Invalid candidates are reported and preserved. No rollback file is automatically restored or deleted.
+
+
+### Explicit rollback
+
+`rollback(targetPath, rollbackPath)` restores one exact target-bound rollback filename; it never chooses a candidate from the inventory. The source must be a UUID-named rollback file beside the target and must pass SQLite `quick_check(1)`. The operation computes a temporary digest manifest and delegates installation to the existing staged restore journal under the target operation lock. The selected source file is retained. If a current target exists, it is preserved as a new rollback file. The normal restore journal recovery procedure applies if the process is interrupted. This proves structural integrity and byte consistency for this operation, not historical authenticity or semantic correctness.

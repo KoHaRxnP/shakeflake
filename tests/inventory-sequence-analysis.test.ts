@@ -1018,4 +1018,76 @@ describe("inventory sequence analysis", () => {
     await expect(deserializeVerificationKeyRegistryAuditLog(altered)).rejects.toThrow(/integrity/i);
   });
 
+
+  it("verifies and appends audit checkpoints across authority key rotation", async () => {
+    const {
+      createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
+      createVerificationKeyRegistryAuditLogWithRegistry,
+      appendVerificationKeyRegistryAuditLogWithRegistry,
+      verifyVerificationKeyRegistryAuditLogWithRegistry,
+      serializeVerificationKeyRegistryAuditLog, deserializeVerificationKeyRegistryAuditLog,
+      rotateVerificationKey, revokeVerificationKey
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const authorityA = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const authorityB = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const authorityA2 = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const authority = createVerificationKeyRegistry([
+      { keyId: "audit-A", publicKey: authorityA.publicKey, purposes: ["registry-checkpoint-signing"], trust: "trusted" },
+      { keyId: "audit-B", publicKey: authorityB.publicKey, purposes: ["registry-checkpoint-signing"], trust: "trusted" }
+    ]);
+    const subjectKey = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const subject0 = createVerificationKeyRegistry([{
+      keyId: "audit-subject-rotation", publicKey: subjectKey.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }]);
+    const cp0 = await createVerificationKeyRegistryCheckpoint(
+      subject0, authorityA.privateKey, "audit-A", { createdAt: "2026-12-20T06:00:00.000Z" }
+    );
+    let log = await createVerificationKeyRegistryAuditLogWithRegistry(cp0, subject0, authority);
+    const subject1 = revokeVerificationKey(subject0, "audit-subject-rotation", {
+      revokedAt: "2026-12-20T07:00:00.000Z", reason: "subject key retired"
+    });
+    const check0 = await verifyVerificationKeyRegistryAuditLogWithRegistry(log, authority);
+    if (check0.status !== "valid" || !check0.headCheckpointDigest) throw new Error("Expected valid first checkpoint.");
+    const cp1 = await createVerificationKeyRegistryCheckpoint(
+      subject1, authorityB.privateKey, "audit-B",
+      { createdAt: "2026-12-20T08:00:00.000Z", previousCheckpointDigest: check0.headCheckpointDigest }
+    );
+    log = await appendVerificationKeyRegistryAuditLogWithRegistry(log, cp1, subject1, authority);
+    const rotatedAuthority = rotateVerificationKey(authority, "audit-A", {
+      keyId: "audit-A2", publicKey: authorityA2.publicKey,
+      purposes: ["registry-checkpoint-signing"], trust: "trusted"
+    }, { rotatedAt: "2026-12-20T08:30:00.000Z", reason: "authority rotation" });
+    const check1 = await verifyVerificationKeyRegistryAuditLogWithRegistry(log, rotatedAuthority);
+    expect(check1.status).toBe("revoked-key");
+    const checkHistorical = await verifyVerificationKeyRegistryAuditLogWithRegistry(
+      log, rotatedAuthority, { revocationMode: "effective-time" },
+      { evaluateSignerAtCheckpointTime: true }
+    );
+    expect(checkHistorical).toMatchObject({ status: "valid", verifiedEntryCount: 2 });
+    const cp2 = await createVerificationKeyRegistryCheckpoint(
+      subject1, authorityA2.privateKey, "audit-A2",
+      { createdAt: "2026-12-20T10:00:00.000Z", previousCheckpointDigest: checkHistorical.headCheckpointDigest! }
+    );
+    log = await appendVerificationKeyRegistryAuditLogWithRegistry(
+      log, cp2, subject1, rotatedAuthority, { revocationMode: "effective-time" },
+      { evaluateSignerAtCheckpointTime: true }
+    );
+    const restored = await deserializeVerificationKeyRegistryAuditLog(
+      await serializeVerificationKeyRegistryAuditLog(log)
+    );
+    expect(await verifyVerificationKeyRegistryAuditLogWithRegistry(
+      restored, rotatedAuthority, { revocationMode: "effective-time" },
+      { evaluateSignerAtCheckpointTime: true }
+    )).toMatchObject({ status: "valid", entryCount: 3, verifiedEntryCount: 3 });
+  });
+
 });

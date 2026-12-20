@@ -398,11 +398,13 @@ describe("SqliteHttpAuditHeadService", () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-filesystem-lock-"));
     const lockPath = join(directory, ".rotation.lock");
     let releaseOperation!: () => void;
+    let signalEntered!: () => void;
+    const entered = new Promise<void>(resolve => { signalEntered = resolve; });
     try {
       const first = withSqliteFilesystemLock(lockPath, () =>
-        new Promise<void>(resolve => { releaseOperation = resolve; })
+        new Promise<void>(resolve => { releaseOperation = resolve; signalEntered(); })
       );
-      await new Promise<void>(resolve => setImmediate(resolve));
+      await entered;
       expect(existsSync(lockPath)).toBe(true);
       await expect(withSqliteFilesystemLock(lockPath, async () => undefined))
         .rejects.toBeInstanceOf(SqliteFilesystemLockError);

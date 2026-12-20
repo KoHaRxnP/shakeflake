@@ -4,7 +4,7 @@ import { appendFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, listSqliteBackupGenerations, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, listSqliteBackupGenerations, restoreSqliteBackup, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -388,6 +388,60 @@ describe("SqliteHttpAuditHeadService", () => {
       sourceDb.close();
       await expect(createSqliteBackupGeneration(sourceDb, directory, { prefix: "daily", retain: 1 })).rejects.toThrow();
       expect(readdirSync(directory).sort()).toEqual(beforeFailure);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("restores a verified backup through staging and retains the previous database", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-restore-"));
+    const sourcePath = join(directory, "source.sqlite");
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const source = new DatabaseSync(sourcePath);
+    source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+    source.prepare("INSERT INTO sample VALUES (?)").run("from-backup");
+    await backupSqliteDatabase(source, backupPath);
+    source.close();
+
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+    target.prepare("INSERT INTO sample VALUES (?)").run("previous-state");
+    target.close();
+
+    try {
+      const result = await restoreSqliteBackup(backupPath, targetPath);
+      expect(result).toMatchObject({
+        restoredPath: targetPath,
+        rollbackPath: expect.stringContaining(targetPath + ".rollback-"),
+        integrity: "ok"
+      });
+      const restored = new DatabaseSync(targetPath, { readOnly: true });
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "from-backup" });
+      restored.close();
+
+      const rollback = new DatabaseSync(result.rollbackPath!, { readOnly: true });
+      expect(rollback.prepare("SELECT value FROM sample").get()).toEqual({ value: "previous-state" });
+      rollback.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses restore when a target SQLite WAL sidecar exists", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-restore-wal-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    try {
+      source.exec("CREATE TABLE sample (value TEXT)");
+      await backupSqliteDatabase(source, backupPath);
+      const target = new DatabaseSync(targetPath);
+      target.close();
+      appendFileSync(targetPath + "-wal", "pending");
+      await expect(restoreSqliteBackup(backupPath, targetPath)).rejects.toThrow(/sidecar files/);
+      expect(readdirSync(directory)).toContain("target.sqlite");
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -1345,6 +1345,211 @@ export async function appendVerificationKeyRegistryAuditLogWithRegistryCAS(
   );
 }
 
+
+export interface RegistryAuditHeadReceipt {
+  readonly format: "shakeflake-registry-audit-head";
+  readonly formatVersion: 1;
+  readonly logId: string;
+  readonly entryCount: number;
+  readonly headCheckpointDigest: string;
+  readonly previousReceiptDigest: string | null;
+  readonly createdAt: string;
+  readonly signerKeyId: string;
+  readonly signature: string;
+}
+export interface RegistryAuditHeadReceiptVerification {
+  readonly status: "valid" | "empty" | "invalid-signature" | "chain-mismatch" |
+    "head-mismatch" | "unknown-key" | "untrusted-key" | "revoked-key" |
+    "outside-validity" | "trust-unknown" | "wrong-purpose";
+  readonly receiptCount: number;
+  readonly verifiedReceiptCount: number;
+  readonly headReceiptDigest: string | null;
+  readonly issues: readonly string[];
+}
+function auditHeadReceiptPayload(receipt: Omit<RegistryAuditHeadReceipt, "signature"> | RegistryAuditHeadReceipt): string {
+  return JSON.stringify({
+    format: receipt.format, formatVersion: receipt.formatVersion,
+    logId: receipt.logId, entryCount: receipt.entryCount,
+    headCheckpointDigest: receipt.headCheckpointDigest,
+    previousReceiptDigest: receipt.previousReceiptDigest,
+    createdAt: receipt.createdAt, signerKeyId: receipt.signerKeyId
+  });
+}
+async function auditHeadReceiptDigest(receipt: RegistryAuditHeadReceipt): Promise<string> {
+  return digestText(auditHeadReceiptPayload(receipt) + "." + receipt.signature);
+}
+function validateAuditHeadReceipt(receipt: unknown): asserts receipt is RegistryAuditHeadReceipt {
+  if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) throw new TypeError("Malformed audit head receipt.");
+  const value = receipt as Record<string, unknown>;
+  if (Object.keys(value).sort().join(",") !==
+      "createdAt,entryCount,format,formatVersion,headCheckpointDigest,logId,previousReceiptDigest,signature,signerKeyId" ||
+      value.format !== "shakeflake-registry-audit-head" || value.formatVersion !== 1 ||
+      typeof value.logId !== "string" || !value.logId.trim() ||
+      !Number.isSafeInteger(value.entryCount) || (value.entryCount as number) < 1 ||
+      typeof value.headCheckpointDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(value.headCheckpointDigest) ||
+      !(value.previousReceiptDigest === null || (typeof value.previousReceiptDigest === "string" && /^sha256:[0-9a-f]{64}$/.test(value.previousReceiptDigest))) ||
+      typeof value.createdAt !== "string" || typeof value.signerKeyId !== "string" || !value.signerKeyId.trim() ||
+      typeof value.signature !== "string" || !/^[A-Za-z0-9_-]+$/.test(value.signature)) {
+    throw new TypeError("Malformed audit head receipt fields.");
+  }
+  timestamp(value.createdAt, "receipt.createdAt");
+}
+export async function createRegistryAuditHeadReceipt(
+  log: VerificationKeyRegistryAuditLog,
+  authorityRegistry: VerificationKeyRegistry,
+  signerKeyId: string,
+  privateKey: CryptoKey,
+  options: {
+    readonly logId: string;
+    readonly createdAt: string;
+    readonly previousReceiptDigest?: string | null;
+    readonly policy?: VerificationTrustPolicy;
+    readonly evaluateSignerAtCheckpointTime?: boolean;
+  }
+): Promise<RegistryAuditHeadReceipt> {
+  if (!options.logId.trim()) throw new TypeError("Audit log ID must be non-empty.");
+  const verified = await verifyVerificationKeyRegistryAuditLogWithRegistry(
+    log, authorityRegistry, options.policy ?? {},
+    { evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+  );
+  if (verified.status !== "valid" || !verified.headCheckpointDigest) {
+    throw new Error("Cannot anchor an invalid or empty audit log.");
+  }
+  const record = authorityRegistry.get(signerKeyId);
+  if (!record) throw new Error(`Unknown audit-head signer key '${signerKeyId}'.`);
+  if (!record.purposes.includes("registry-checkpoint-signing")) throw new Error("Audit-head signer lacks registry-checkpoint-signing purpose.");
+  const trust = evaluateVerificationKeyTrust(record, options.policy ?? {});
+  if (trust.status !== "trusted") throw new Error(`Audit-head signer is not trusted: ${trust.status}.`);
+  if (privateKey.type !== "private" || privateKey.algorithm.name !== "ECDSA" ||
+      (privateKey.algorithm as EcKeyAlgorithm).namedCurve !== "P-256" || !privateKey.usages.includes("sign")) {
+    throw new TypeError("Audit-head signing requires an ECDSA P-256 private key with sign usage.");
+  }
+  const payload = {
+    format: "shakeflake-registry-audit-head" as const,
+    formatVersion: 1 as const,
+    logId: options.logId,
+    entryCount: verified.entryCount,
+    headCheckpointDigest: verified.headCheckpointDigest,
+    previousReceiptDigest: options.previousReceiptDigest ?? null,
+    createdAt: timestamp(options.createdAt, "createdAt"),
+    signerKeyId
+  };
+  if (payload.previousReceiptDigest !== null && !/^sha256:[0-9a-f]{64}$/.test(payload.previousReceiptDigest)) {
+    throw new TypeError("previousReceiptDigest must be a SHA-256 digest.");
+  }
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, privateKey,
+    new TextEncoder().encode(auditHeadReceiptPayload(payload))
+  );
+  const receipt = Object.freeze({ ...payload, signature: base64UrlEncode(new Uint8Array(signature)) });
+  validateAuditHeadReceipt(receipt);
+  return receipt;
+}
+export async function verifyRegistryAuditHeadReceiptChain(
+  receipts: readonly RegistryAuditHeadReceipt[],
+  authorityRegistry: VerificationKeyRegistry,
+  policy: VerificationTrustPolicy = {},
+  options: {
+    readonly expectedHeadReceiptDigest?: string;
+    readonly expectedLogId?: string;
+  } = {}
+): Promise<RegistryAuditHeadReceiptVerification> {
+  const issues: string[] = [];
+  if (receipts.length === 0) return Object.freeze({
+    status: "empty", receiptCount: 0, verifiedReceiptCount: 0,
+    headReceiptDigest: null, issues: Object.freeze(["No audit-head receipts supplied."])
+  });
+  let previousDigest: string | null = null;
+  let previousEntryCount = 0;
+  let previousCreatedAt = Number.NEGATIVE_INFINITY;
+  let logId: string | null = options.expectedLogId ?? null;
+  let headReceiptDigest: string | null = null;
+  const seen = new Set<string>();
+  for (let index = 0; index < receipts.length; index++) {
+    const receipt = receipts[index]!;
+    validateAuditHeadReceipt(receipt);
+    const fail = (status: RegistryAuditHeadReceiptVerification["status"], message: string) => {
+      issues.push(message);
+      return Object.freeze({
+        status, receiptCount: receipts.length, verifiedReceiptCount: index,
+        headReceiptDigest, issues: Object.freeze([...issues])
+      });
+    };
+    if (logId === null) logId = receipt.logId;
+    if (receipt.logId !== logId || receipt.previousReceiptDigest !== previousDigest ||
+        (index === 0 ? receipt.entryCount < 1 : receipt.entryCount !== previousEntryCount + 1) ||
+        Date.parse(receipt.createdAt) < previousCreatedAt) {
+      return fail("chain-mismatch", `Audit-head receipt ${index} breaks log identity, sequence, predecessor, or chronology.`);
+    }
+    const record = authorityRegistry.get(receipt.signerKeyId);
+    if (!record) return fail("unknown-key", `Unknown audit-head signer '${receipt.signerKeyId}'.`);
+    if (!record.purposes.includes("registry-checkpoint-signing")) return fail("wrong-purpose", "Audit-head signer has the wrong purpose.");
+    const trust = evaluateVerificationKeyTrust(record, policy);
+    if (trust.status === "revoked") return fail("revoked-key", "Audit-head signer is revoked.");
+    if (trust.status === "not-yet-valid" || trust.status === "expired") return fail("outside-validity", "Audit-head signer is outside its validity window.");
+    if (trust.status === "untrusted") return fail("untrusted-key", "Audit-head signer is untrusted.");
+    if (trust.status !== "trusted" && policy.requireTrusted !== false) return fail("trust-unknown", "Audit-head signer trust is unknown.");
+    const valid = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" }, record.publicKey,
+      base64UrlDecode(receipt.signature), new TextEncoder().encode(auditHeadReceiptPayload(receipt))
+    );
+    if (!valid) return fail("invalid-signature", `Audit-head receipt ${index} signature is invalid.`);
+    const digest = await auditHeadReceiptDigest(receipt);
+    if (seen.has(digest)) return fail("chain-mismatch", "Duplicate audit-head receipt detected.");
+    seen.add(digest);
+    previousDigest = digest;
+    previousEntryCount = receipt.entryCount;
+    previousCreatedAt = Date.parse(receipt.createdAt);
+    headReceiptDigest = digest;
+  }
+  if (options.expectedHeadReceiptDigest !== undefined && headReceiptDigest !== options.expectedHeadReceiptDigest) {
+    return Object.freeze({
+      status: "head-mismatch", receiptCount: receipts.length, verifiedReceiptCount: receipts.length,
+      headReceiptDigest, issues: Object.freeze(["Receipt chain does not match the independently pinned head digest."])
+    });
+  }
+  return Object.freeze({
+    status: "valid", receiptCount: receipts.length, verifiedReceiptCount: receipts.length,
+    headReceiptDigest, issues: Object.freeze([])
+  });
+}
+export async function verifyRegistryAuditHeadReceiptsAgainstLog(
+  receipts: readonly RegistryAuditHeadReceipt[],
+  log: VerificationKeyRegistryAuditLog,
+  authorityRegistry: VerificationKeyRegistry,
+  policy: VerificationTrustPolicy = {},
+  options: { readonly expectedHeadReceiptDigest?: string; readonly expectedLogId?: string } = {}
+): Promise<RegistryAuditHeadReceiptVerification> {
+  const chain = await verifyRegistryAuditHeadReceiptChain(receipts, authorityRegistry, policy, options);
+  if (chain.status !== "valid") return chain;
+  const receipt = receipts[receipts.length - 1]!;
+  const logCheck = await verifyVerificationKeyRegistryAuditLogWithRegistry(log, authorityRegistry, policy);
+  if (logCheck.status !== "valid" || logCheck.entryCount !== receipt.entryCount ||
+      logCheck.headCheckpointDigest !== receipt.headCheckpointDigest) {
+    return Object.freeze({
+      status: "head-mismatch", receiptCount: chain.receiptCount,
+      verifiedReceiptCount: chain.verifiedReceiptCount, headReceiptDigest: chain.headReceiptDigest,
+      issues: Object.freeze(["Latest signed head receipt does not describe the supplied audit log."])
+    });
+  }
+  return chain;
+}
+export function serializeRegistryAuditHeadReceipt(receipt: RegistryAuditHeadReceipt): string {
+  validateAuditHeadReceipt(receipt);
+  return JSON.stringify({
+    format: receipt.format, formatVersion: receipt.formatVersion, logId: receipt.logId,
+    entryCount: receipt.entryCount, headCheckpointDigest: receipt.headCheckpointDigest,
+    previousReceiptDigest: receipt.previousReceiptDigest, createdAt: receipt.createdAt,
+    signerKeyId: receipt.signerKeyId, signature: receipt.signature
+  });
+}
+export function deserializeRegistryAuditHeadReceipt(serialized: string): RegistryAuditHeadReceipt {
+  let value: unknown;
+  try { value = JSON.parse(serialized); } catch { throw new TypeError("Audit-head receipt must be valid JSON."); }
+  validateAuditHeadReceipt(value);
+  return Object.freeze({ ...value });
+}
+
 /** Create a multi-authority audit log from a genesis checkpoint. */
 export async function createVerificationKeyRegistryAuditLogWithRegistry(
   checkpoint: SignedVerificationKeyRegistryCheckpoint,

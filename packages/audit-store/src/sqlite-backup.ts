@@ -292,6 +292,29 @@ export async function recoverSqliteBackupRestore(
   // In the prepared phase the old target has not yet been moved. Its continued
   // presence with no rollback file is therefore a safe pre-install state.
   if (journal.hadPreviousTarget && targetExists && !rollbackExists && journal.phase === "prepared") {
+    try { await assertSqliteIntegrity(target); }
+    catch {
+      return Object.freeze({
+        status: "manual-intervention", targetPath: target, rollbackPath: null,
+        reason: "The original target is not a valid SQLite database; the prepared journal was preserved."
+      });
+    }
+    try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
+    await unlink(journalPath);
+    return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
+  }
+
+  // The restore operation may have moved the previous target back successfully
+  // but failed before deleting its journal. With no rollback file left, a valid
+  // target is the only remaining database; retain it and clear the stale journal.
+  if (journal.hadPreviousTarget && targetExists && !rollbackExists && journal.phase === "previous-moved") {
+    try { await assertSqliteIntegrity(target); }
+    catch {
+      return Object.freeze({
+        status: "manual-intervention", targetPath: target, rollbackPath: null,
+        reason: "The target is not a valid SQLite database after an interrupted rollback; the journal was preserved."
+      });
+    }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
@@ -451,14 +474,11 @@ export async function restoreSqliteBackup(
       await assertSqliteIntegrity(target);
       await writeRestoreJournal(journalPath, Object.freeze({ ...journal, phase: "installed" }));
     } catch (restoreError) {
-      if (stagedInstalled) {
-        try { await unlink(target); } catch { /* best-effort removal of failed candidate */ }
-      }
-      if (previousMoved) {
-        await rename(rollbackPath, target);
-        previousMoved = false;
-      }
-      try { await unlink(journalPath); journalWritten = false; } catch { /* recovery API can reconcile the journal */ }
+      // Do not perform a second, best-effort rollback here: if unlink/rename
+      // fails midway it can destroy the only recoverable state. The journal
+      // and both candidate paths remain available to recoverSqliteBackupRestore.
+      // That routine distinguishes a fully installed verified target from a
+      // failed candidate and validates the retained rollback before replacing it.
       throw restoreError;
     }
 

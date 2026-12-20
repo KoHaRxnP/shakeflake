@@ -106,3 +106,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Independent audit-head recovery gate | Initial implementation | Adds a read-only external-anchor contract and a fail-closed recovery function comparing independently retained log ID, entry count, checkpoint head, and receipt head against SQLite state. Missing or mismatched anchors reject recovery. Cryptographic log/receipt verification remains a separate required step; atomic coordination with a remote anchor is provider-specific and is not claimed. |
+
+
+| Crash-resumable external audit append protocol | Initial implementation | Defines durable staging-journal and external CAS contracts plus orchestration and restart recovery. Recovery retries remote CAS only when the external head still equals the predecessor, finalizes when it already equals the candidate, and rejects divergent state. A concrete durable journal backend and provider-specific CAS implementation remain unimplemented. |

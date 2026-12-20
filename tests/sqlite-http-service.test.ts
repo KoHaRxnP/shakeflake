@@ -382,7 +382,7 @@ describe("SqliteHttpAuditHeadService", () => {
       ]);
       await expect(verifySqliteBackup(first.destinationPath)).rejects.toThrow();
       expect(await verifySqliteBackup(second.destinationPath)).toMatchObject({ sha256: second.sha256 });
-      expect(() => createSqliteBackupGeneration(sourceDb, directory, { retain: 0 })).toThrow;
+      await expect(createSqliteBackupGeneration(sourceDb, directory, { retain: 0 })).rejects.toThrow(/retain/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -69,6 +69,7 @@ export class SqliteRecoveryManager {
     const [generations, restore, rollbackFiles, rotationLock, targetLock] = await Promise.all([
       listSqliteBackupGenerations(this.#directoryPath, { prefix: this.#prefix }),
       targetPath === undefined ? Promise.resolve(null) : inspectSqliteBackupRestoreState(targetPath),
+      targetPath === undefined ? Promise.resolve(null) : listSqliteRollbackFiles(targetPath),
       inspectSqliteFilesystemLock(rotationLockPath),
       targetLockPath === null ? Promise.resolve(null) : inspectSqliteFilesystemLock(targetLockPath)
     ]);
@@ -78,6 +79,7 @@ export class SqliteRecoveryManager {
       inspectedAt: new Date().toISOString(),
       generations,
       restore,
+      rollbackFiles,
       locks: Object.freeze({ rotation: rotationLock, target: targetLock })
     });
   }

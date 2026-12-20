@@ -10,3 +10,4 @@ export * from "./bearer-authorizer.js";
 export * from "./sqlite-backup.js";
 export * from "./sqlite-backup-rotation.js";
 export * from "./sqlite-recovery-manager.js";
+export * from "./filesystem-lock.js";

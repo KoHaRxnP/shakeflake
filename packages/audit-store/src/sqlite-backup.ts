@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, copyFile, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -166,6 +166,31 @@ async function writeRestoreJournal(path: string, journal: SqliteRestoreJournal):
   }
 }
 
+async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise<void> {
+  const directory = dirname(targetPath);
+  const targetName = basename(targetPath);
+  const stagedPrefix = "." + targetName + ".restore-";
+  const journalPrefix = targetName + ".restore-journal.json.tmp-";
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  let entries: Awaited<ReturnType<typeof readdir>>;
+  try { entries = await readdir(directory, { withFileTypes: true }); }
+  catch { return; }
+
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const stagedToken = entry.name.startsWith(stagedPrefix)
+      ? entry.name.slice(stagedPrefix.length).replace(/\\.tmp$/, "")
+      : null;
+    const journalToken = entry.name.startsWith(journalPrefix)
+      ? entry.name.slice(journalPrefix.length)
+      : null;
+    if ((stagedToken !== null && uuidPattern.test(stagedToken))
+      || (journalToken !== null && uuidPattern.test(journalToken))) {
+      try { await unlink(join(directory, entry.name)); } catch { /* best-effort orphan cleanup */ }
+    }
+  }
+}
+
 async function exists(path: string): Promise<boolean> {
   try { await access(path); return true; }
   catch (error) {
@@ -228,6 +253,10 @@ export async function recoverSqliteBackupRestore(
   const target = resolve(targetPath);
   const journalPath = target + ".restore-journal.json";
   if (!await exists(journalPath)) {
+    // No target move can occur before the initial journal rename completes.
+    // With restore operations serialized by the caller, matching temporary
+    // files are therefore safe to remove as interrupted pre-journal artifacts.
+    await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({ status: "nothing-to-recover", targetPath: target, rollbackPath: null, reason: null });
   }
 
@@ -249,6 +278,7 @@ export async function recoverSqliteBackupRestore(
   if (targetExists && await matchesManifest(target, journal.manifest)) {
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
+    await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({
       status: "completed",
       targetPath: target,
@@ -286,6 +316,7 @@ export async function recoverSqliteBackupRestore(
     }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
+    await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
 

@@ -40,6 +40,20 @@ function sameHead(a: ExternalAuditHead | null, b: ExternalAuditHead | null): boo
     a.receiptHeadDigest === b.receiptHeadDigest;
 }
 
+function sameCandidate(a: PendingExternalAuditAppend, b: PendingExternalAuditAppend): boolean {
+  const sameState = a.state.logId === b.state.logId &&
+    a.state.revision === b.state.revision &&
+    a.state.entryCount === b.state.entryCount &&
+    a.state.checkpointHeadDigest === b.state.checkpointHeadDigest &&
+    a.state.receiptHeadDigest === b.state.receiptHeadDigest &&
+    a.state.serializedLog === b.state.serializedLog &&
+    a.state.serializedReceipts === b.state.serializedReceipts &&
+    a.state.updatedAt === b.state.updatedAt;
+  return a.operationId === b.operationId &&
+    sameHead(a.expected, b.expected) &&
+    sameHead(a.replacement, b.replacement) && sameState;
+}
+
 function validateCandidate(candidate: PendingExternalAuditAppend): void {
   const { state, replacement, expected } = candidate;
   if (!candidate.operationId.trim()) throw new TypeError("operationId must be non-empty.");
@@ -71,7 +85,7 @@ export async function commitExternalAnchoredAppend(
 ): Promise<void> {
   validateCandidate(candidate);
   const pending = await journal.getPending(candidate.replacement.logId);
-  if (pending && JSON.stringify(pending) !== JSON.stringify(candidate)) {
+  if (pending && !sameCandidate(pending, candidate)) {
     throw new ExternalAuditAppendError("A different append is already pending for this log; resume or reconcile it first.");
   }
   await journal.stage(candidate);

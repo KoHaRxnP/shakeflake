@@ -2,7 +2,7 @@ import type { SignedArtifactVerificationReport } from "./verification-report-sig
 import { verifySignedArtifactVerificationReport } from "./verification-report-signature.js";
 
 export type RegistryKeyTrust = "trusted" | "unknown" | "untrusted" | "revoked";
-export type VerificationKeyPurpose = "analysis-artifact-signing" | "verification-report-signing";
+export type VerificationKeyPurpose = "analysis-artifact-signing" | "verification-report-signing" | "registry-checkpoint-signing";
 export interface VerificationKeyRecordInput {
   readonly keyId: string;
   readonly publicKey: CryptoKey;
@@ -86,7 +86,7 @@ export function createVerificationKeyRegistry(
     if (records.has(input.keyId)) throw new Error(`Duplicate verification key ID: ${input.keyId}`);
     if (!["trusted", "unknown", "untrusted", "revoked"].includes(input.trust)) throw new TypeError("Invalid key trust state.");
     validatePublicKey(input.publicKey);
-    const allowedPurposes = new Set<VerificationKeyPurpose>(["analysis-artifact-signing", "verification-report-signing"]);
+    const allowedPurposes = new Set<VerificationKeyPurpose>(["analysis-artifact-signing", "verification-report-signing", "registry-checkpoint-signing"]);
     if (!Array.isArray(input.purposes) || input.purposes.length === 0 ||
         input.purposes.some(purpose => !allowedPurposes.has(purpose)) ||
         new Set(input.purposes).size !== input.purposes.length) {
@@ -324,7 +324,7 @@ export async function deserializeVerificationKeyRegistry(serialized: string): Pr
         typeof item.keyId !== "string" || !item.keyId.trim() || ids.has(item.keyId) ||
         typeof item.publicKeySpki !== "string" || !item.publicKeySpki ||
         !Array.isArray(item.purposes) || item.purposes.length === 0 ||
-        item.purposes.some(p => !["analysis-artifact-signing", "verification-report-signing"].includes(p)) || new Set(item.purposes).size !== item.purposes.length ||
+        item.purposes.some(p => !["analysis-artifact-signing", "verification-report-signing", "registry-checkpoint-signing"].includes(p)) || new Set(item.purposes).size !== item.purposes.length ||
         !["trusted", "unknown", "untrusted", "revoked"].includes(item.trust) ||
         ![null, "trusted", "unknown", "untrusted"].includes(item.trustBeforeRevocation) ||
         ![null, "string"].includes(item.validFrom === null ? null : typeof item.validFrom) ||
@@ -742,6 +742,119 @@ export async function verifyVerificationKeyRegistryCheckpointChain(
     });
   }
 
+  return Object.freeze({
+    status: "valid", checkpointCount: checkpoints.length,
+    verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze([])
+  });
+}
+
+
+export interface RegistryCheckpointAuthorityChainVerification {
+  readonly status:
+    | "valid" | "empty" | "invalid-signature" | "chain-mismatch" | "registry-mismatch"
+    | "unknown-key" | "untrusted-key" | "revoked-key" | "outside-validity"
+    | "trust-unknown" | "wrong-purpose";
+  readonly checkpointCount: number;
+  readonly verifiedCheckpointCount: number;
+  readonly headCheckpointDigest: string | null;
+  readonly issues: readonly string[];
+  readonly failedSignerKeyId?: string;
+  readonly trust?: KeyTrustEvaluation;
+}
+
+/**
+ * Verify a checkpoint chain using a separately supplied authority registry.
+ * The authority registry must be selected and maintained by the caller in a
+ * distinct trust domain from the subject registry being checkpointed.
+ */
+export async function verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+  checkpoints: readonly SignedVerificationKeyRegistryCheckpoint[],
+  subjectRegistry: VerificationKeyRegistry,
+  authorityRegistry: VerificationKeyRegistry,
+  policy: VerificationTrustPolicy = {},
+  options: { readonly expectedHeadCheckpointDigest?: string } = {}
+): Promise<RegistryCheckpointAuthorityChainVerification> {
+  if (!Array.isArray(checkpoints)) throw new TypeError("Checkpoint chain must be an array.");
+  if (checkpoints.length === 0) {
+    return Object.freeze({
+      status: "empty", checkpointCount: 0, verifiedCheckpointCount: 0,
+      headCheckpointDigest: null, issues: Object.freeze(["Checkpoint chain is empty."])
+    });
+  }
+  const issues: string[] = [];
+  const seen = new Set<string>();
+  let previousDigest: string | null = null;
+  let previousTime = Number.NEGATIVE_INFINITY;
+  let verifiedCheckpointCount = 0;
+  let headCheckpointDigest: string | null = null;
+
+  for (let index = 0; index < checkpoints.length; index++) {
+    const checkpoint = checkpoints[index]!;
+    validateCheckpointShape(checkpoint);
+    const keyId = checkpoint.signerKeyId;
+    const record = authorityRegistry.get(keyId);
+    const fail = (
+      status: RegistryCheckpointAuthorityChainVerification["status"],
+      message: string,
+      trust?: KeyTrustEvaluation
+    ): RegistryCheckpointAuthorityChainVerification => {
+      issues.push(message);
+      return Object.freeze({
+        status, checkpointCount: checkpoints.length, verifiedCheckpointCount,
+        headCheckpointDigest, issues: Object.freeze([...issues]),
+        failedSignerKeyId: keyId,
+        ...(trust ? { trust } : {})
+      });
+    };
+    if (!record) return fail("unknown-key", `Checkpoint ${index} references unknown authority key '${keyId}'.`);
+    const trust = evaluateVerificationKeyTrust(record, policy);
+    if (!record.purposes.includes("registry-checkpoint-signing")) {
+      return fail("wrong-purpose", `Authority key '${keyId}' lacks registry-checkpoint-signing purpose.`, trust);
+    }
+    if (trust.status === "revoked") return fail("revoked-key", `Authority key '${keyId}' is revoked.`, trust);
+    if (trust.status === "not-yet-valid" || trust.status === "expired") {
+      return fail("outside-validity", `Authority key '${keyId}' is outside its validity window.`, trust);
+    }
+    if (trust.status === "untrusted") return fail("untrusted-key", `Authority key '${keyId}' is untrusted.`, trust);
+    if (trust.status === "unknown" && policy.requireTrusted !== false) {
+      return fail("trust-unknown", `Authority key '${keyId}' has unknown trust.`, trust);
+    }
+    const digest = await digestText(checkpointDigestPayload(checkpoint));
+    const signatureValid = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" }, record.publicKey,
+      base64UrlDecode(checkpoint.signature), new TextEncoder().encode(checkpointPayload(checkpoint))
+    );
+    if (!signatureValid) return fail("invalid-signature", `Checkpoint ${index} has an invalid signature.`, trust);
+    if (checkpoint.previousCheckpointDigest !== previousDigest) {
+      return fail("chain-mismatch", `Checkpoint ${index} does not link to its immediate predecessor.`, trust);
+    }
+    const time = Date.parse(checkpoint.createdAt);
+    if (time < previousTime) return fail("chain-mismatch", `Checkpoint ${index} is earlier than its predecessor.`, trust);
+    if (seen.has(digest)) return fail("chain-mismatch", `Checkpoint ${index} duplicates an earlier checkpoint.`, trust);
+    seen.add(digest);
+    previousDigest = digest;
+    previousTime = time;
+    headCheckpointDigest = digest;
+    verifiedCheckpointCount++;
+  }
+
+  if (options.expectedHeadCheckpointDigest !== undefined &&
+      headCheckpointDigest !== options.expectedHeadCheckpointDigest) {
+    issues.push("The verified chain head does not match the independently expected head digest.");
+    return Object.freeze({
+      status: "chain-mismatch", checkpointCount: checkpoints.length,
+      verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+    });
+  }
+  const currentRegistryDigest = await digestText(await serializeVerificationKeyRegistry(subjectRegistry));
+  const head = checkpoints[checkpoints.length - 1]!;
+  if (head.registryDigest !== currentRegistryDigest || head.historyCount !== subjectRegistry.history().length) {
+    issues.push("The final checkpoint does not describe the supplied current subject registry snapshot.");
+    return Object.freeze({
+      status: "registry-mismatch", checkpointCount: checkpoints.length,
+      verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+    });
+  }
   return Object.freeze({
     status: "valid", checkpointCount: checkpoints.length,
     verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze([])

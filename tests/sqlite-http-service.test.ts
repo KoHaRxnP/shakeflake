@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, createSqliteBackupGeneration, SqliteFilesystemLockError, withSqliteFilesystemLock, HttpExternalAuditHeadCas, inspectSqliteBackupRestoreState, listSqliteBackupGenerations, recoverSqliteBackupRestore, restoreSqliteBackup, SqliteHttpAuditHeadService, SqliteRecoveryManager, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, createSqliteBackupGeneration, inspectSqliteFilesystemLock, SqliteFilesystemLockError, withSqliteFilesystemLock, HttpExternalAuditHeadCas, inspectSqliteBackupRestoreState, listSqliteBackupGenerations, recoverSqliteBackupRestore, restoreSqliteBackup, SqliteHttpAuditHeadService, SqliteRecoveryManager, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -414,6 +414,27 @@ describe("SqliteHttpAuditHeadService", () => {
 
       await expect(withSqliteFilesystemLock(lockPath, async () => "released"))
         .resolves.toBe("released");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("inspects lock metadata without making unsafe PID liveness assumptions", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-lock-inspection-"));
+    const lockPath = join(directory, ".rotation.lock");
+    try {
+      await expect(inspectSqliteFilesystemLock(lockPath)).resolves.toMatchObject({ status: "missing" });
+      await mkdirSync(join(lockPath));
+      await expect(inspectSqliteFilesystemLock(lockPath)).resolves.toMatchObject({ status: "incomplete" });
+      await writeFileSync(join(lockPath, "owner.json"), "{not-json");
+      await expect(inspectSqliteFilesystemLock(lockPath)).resolves.toMatchObject({ status: "malformed" });
+      await rmSync(lockPath, { recursive: true, force: true });
+      let operationError: Error | undefined;
+      try {
+        await withSqliteFilesystemLock(lockPath, async () => { throw new Error("operation failed"); });
+      } catch (error) { operationError = error as Error; }
+      expect(operationError?.message).toBe("operation failed");
+      expect(existsSync(lockPath)).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

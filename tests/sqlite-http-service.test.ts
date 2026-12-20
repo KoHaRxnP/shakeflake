@@ -301,6 +301,34 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it("reports SQLite integrity and required schema health", () => {
+    const { db, service } = setup();
+    expect(service.healthCheck()).toEqual({ status: "healthy", integrity: "ok", schema: "ok" });
+    db.exec("DROP INDEX shakeflake_http_audit_idempotency_created_at");
+    expect(service.healthCheck()).toEqual({ status: "unhealthy", integrity: "ok", schema: "missing" });
+  });
+
+  it("reports aggregate and per-log statistics without exposing idempotency identities", async () => {
+    const { service } = setup();
+    const first = head("stats-a", 1, "a", "b");
+    const second = head("stats-b", 1, "c", "d");
+    await service.handle(request("stats-a", "POST", "alice", { expected: null, replacement: first }, key("a")));
+    await service.handle(request("stats-b", "POST", "bob", { expected: null, replacement: second }, key("b")));
+    expect(service.getStatistics()).toMatchObject({
+      auditHeadCount: 2,
+      idempotencyRecordCount: 2,
+      oldestIdempotencyRecordAt: expect.any(String),
+      newestIdempotencyRecordAt: expect.any(String)
+    });
+    expect(service.getStatistics("stats-a")).toMatchObject({
+      logId: "stats-a",
+      auditHeadCount: 1,
+      idempotencyRecordCount: 1
+    });
+    expect(Object.keys(service.getStatistics())).not.toContain("principalId");
+    expect(() => service.getStatistics(" ")).toThrow(/logId/);
+  });
+
   it("prunes idempotency outcomes only before an explicit cutoff in bounded batches", async () => {
     const db = new DatabaseSync(":memory:");
     databases.push(db);

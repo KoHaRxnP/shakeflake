@@ -38,7 +38,7 @@ export async function verifySignedAnalysisArtifact(signed: SignedAnalysisArtifac
     throw new TypeError("A usable ECDSA P-256 public key is required.");
   }
   const artifact = await deserializeAnalysisArtifact(signed.artifact);
-  let signature: Uint8Array;
+  let signature: Uint8Array<ArrayBuffer>;
   try { signature = decodeBase64Url(signed.signature.value); }
   catch { return { status: "invalid", keyId: signed.signature.keyId }; }
   const valid = await crypto.subtle.verify(

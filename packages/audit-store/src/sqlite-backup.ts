@@ -603,6 +603,51 @@ async function restoreSqliteBackupUnlocked(
   }
 }
 
+/**
+ * Explicitly restore one retained rollback database over its exact target.
+ * The rollback file is retained; the current target is preserved as a new
+ * rollback file by the ordinary restore journal protocol.
+ */
+export function rollbackSqliteBackup(
+  targetPath: string,
+  rollbackPath: string
+): Promise<SqliteBackupRestoreResult> {
+  assertPath(targetPath, "targetPath");
+  assertPath(rollbackPath, "rollbackPath");
+  const target = resolve(targetPath);
+  const source = resolve(rollbackPath);
+  if (target === source || dirname(target) !== dirname(source)) {
+    throw new TypeError("Rollback source must be a distinct rollback file beside the target.");
+  }
+  const expectedPrefix = basename(target) + ".rollback-";
+  const name = basename(source);
+  if (!name.startsWith(expectedPrefix)
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.sqlite$/i
+      .test(name.slice(expectedPrefix.length))) {
+    throw new TypeError("rollbackPath must identify an exact rollback file generated for this target.");
+  }
+
+  return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", async () => {
+    await assertSqliteIntegrity(source);
+    const digest = await hashFile(source);
+    const manifestPath = join(dirname(target), "." + basename(target) + ".rollback-manifest-" + randomUUID() + ".tmp");
+    const manifest: SqliteBackupManifest = Object.freeze({
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: new Date().toISOString(),
+      pagesCopied: 0,
+      sha256: digest
+    });
+    try {
+      await writeFile(manifestPath, JSON.stringify(manifest) + "\\n", { flag: "wx" });
+      await syncFile(manifestPath);
+      return await restoreSqliteBackupUnlocked(source, target, manifestPath);
+    } finally {
+      try { await unlink(manifestPath); } catch { /* best-effort temporary manifest cleanup */ }
+    }
+  });
+}
+
 /** Restore under an exclusive target-specific filesystem lock. */
 export function restoreSqliteBackup(
   backupPath: string,

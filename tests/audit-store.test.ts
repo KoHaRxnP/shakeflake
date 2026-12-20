@@ -1,6 +1,9 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { AuditStoreConflictError, SqliteRegistryAuditStore } from "../packages/audit-store/src/index.js";
 
 describe("SQLite registry audit store", () => {
@@ -18,16 +21,25 @@ describe("SQLite registry audit store", () => {
     updatedAt: "2026-12-20T00:00:00.000Z"
   };
 
-  it("persists genesis and reloads it after reopening the database", () => {
-    const db = new DatabaseSync(":memory:");
-    store = new SqliteRegistryAuditStore(db);
-    const saved = store.append(genesis);
-    expect(saved.revision).toBe(1);
-    expect(store.read(genesis.logId)).toMatchObject({
-      logId: genesis.logId,
-      entryCount: 1,
-      receiptHeadDigest: genesis.receiptHeadDigest
-    });
+  it("persists genesis across a database close and reopen", () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-audit-"));
+    const filename = join(directory, "audit.sqlite");
+    try {
+      store = new SqliteRegistryAuditStore(new DatabaseSync(filename));
+      const saved = store.append(genesis);
+      expect(saved.revision).toBe(1);
+      store.close();
+      store = new SqliteRegistryAuditStore(new DatabaseSync(filename));
+      expect(store.read(genesis.logId)).toMatchObject({
+        logId: genesis.logId,
+        entryCount: 1,
+        receiptHeadDigest: genesis.receiptHeadDigest
+      });
+    } finally {
+      store?.close();
+      store = undefined;
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("rejects stale writers and leaves the committed head unchanged", () => {

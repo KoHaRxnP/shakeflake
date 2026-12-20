@@ -959,6 +959,18 @@ describe("inventory sequence analysis", () => {
     expect((await verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
       [first, second], [updated, initial], authority.publicKey
     )).status).toBe("registry-mismatch");
+    const rewrittenHistory = createVerificationKeyRegistry([{
+      keyId: "snapshot-subject", publicKey: subjectKey.publicKey,
+      purposes: ["verification-report-signing"], trust: "revoked",
+      revokedAt: "2026-12-20T08:00:00.000Z"
+    }]);
+    const rewritten = await createVerificationKeyRegistryCheckpoint(
+      rewrittenHistory, authority.privateKey, "snapshot-authority",
+      { createdAt: "2026-12-20T10:00:00.000Z", previousCheckpointDigest: secondVerified.checkpointDigest }
+    );
+    expect((await verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
+      [first, second, rewritten], [initial, updated, rewrittenHistory], authority.publicKey
+    )).status).toBe("history-regression");
   });
 
 });

@@ -76,6 +76,15 @@ Backup generation/retention and restore/recovery use cooperative local-filesyste
 
 After independently confirming that all cooperating processes that may access this lock path have stopped, an operator can release the exact inspected lock with `releaseStaleSqliteFilesystemLock({ lockPath, expectedOwnerToken, confirmation: "all-cooperating-processes-confirmed-stopped" })`. The owner token prevents acting on a lock that changed after inspection. The implementation atomically quarantines the directory and rechecks its metadata and contents before removal. Unexpected contents are preserved. The confirmation is an operator attestation, not proof of process inactivity; a mistaken confirmation or an unquiesced cooperating writer can permit overlapping operations. Malformed/incomplete locks and failed quarantine restoration require manual intervention.
 
+
+## SQLite backup generations and retention
+
+`createSqliteBackupGeneration(source, directoryPath, { prefix?, retain? })` publishes and verifies a new generation before applying optional retention. Omit `retain` to disable pruning. When enabled, pruning considers only generations whose sidecar digest and SQLite integrity both verify; corrupt, incomplete, and unmanifested candidates remain available for inspection.
+
+Deletion removes the database file before its manifest. If database removal fails, the verification manifest remains beside the intact backup. If manifest removal fails after the database is gone, only an orphan sidecar remains; it cannot be mistaken for a usable generation. Any deletion failure is surfaced as an `AggregateError`, and successful removals are reported in `removedGenerations`. A partially completed retention pass may have removed some older generations before another deletion fails; it does not roll those deletions back.
+
+Rotation is serialized by a cooperative directory/prefix lock. `listSqliteBackupGenerations()` is intentionally an unlocked point-in-time scan and can observe a generation while retention is changing it; use the lock diagnostics and re-inspect after a concurrent operation completes.
+
 ## SQLite recovery manager
 
 `SqliteRecoveryManager(directoryPath, { prefix? })` provides read-only inventory and explicit restore/recovery operations. Its `inspect(targetPath?)` snapshot includes backup generations (including invalid candidates), the optional target restore-journal state, and read-only lock metadata in `locks.rotation` and, when a target is supplied, `locks.target`. Lock states are `missing`, `valid`, `incomplete`, `malformed`, or `unreadable`. These are point-in-time observations, not an atomic filesystem snapshot. A `valid` owner record does not establish whether its process is active or stale; never infer liveness from the PID.

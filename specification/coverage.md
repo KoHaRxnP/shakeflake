@@ -137,3 +137,5 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 | SQLite HTTP service health | Initial implementation | `healthCheck()` runs `PRAGMA quick_check(1)` and checks the required tables/index; it reports bounded status values and does not expose database error details. |
 | SQLite HTTP service statistics | Initial implementation | `getStatistics(logId?)` reports audit-head and idempotency counts plus oldest/newest idempotency timestamps, without exposing principal IDs or keys. |
+
+| SQLite online backup | Initial implementation | `backupSqliteDatabase()` uses Node.js `node:sqlite` online backup, then opens the destination read-only and requires `PRAGMA quick_check(1)` to pass. A restore test reopens the backup through the HTTP audit service and verifies both head data and idempotent replay. Backup encryption, off-site transfer, retention, access control, and restore orchestration remain deployment responsibilities. |

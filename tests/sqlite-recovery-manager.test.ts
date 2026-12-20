@@ -289,6 +289,21 @@ describe("SQLite recovery manager diagnostics", () => {
     try {
       expect(preservedTarget.prepare("SELECT value FROM sample").get()).toEqual({ value: "preserve-target" });
     } finally { preservedTarget.close(); }
+
+    const before = await Promise.all([
+      fs.readFile(journalPath), fs.readFile(stagedPath), fs.readFile(rollbackPath), fs.readFile(targetPath)
+    ]);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null,
+      reason: "Restore journal is unreadable."
+    });
+    const after = await Promise.all([
+      fs.readFile(journalPath), fs.readFile(stagedPath), fs.readFile(rollbackPath), fs.readFile(targetPath)
+    ]);
+    for (let index = 0; index < before.length; index++) {
+      expect(after[index]).toEqual(before[index]);
+    }
   });
 
   it("recognizes an already-installed rollback after interruption before journal cleanup", async () => {

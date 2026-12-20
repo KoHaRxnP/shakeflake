@@ -183,9 +183,18 @@ function isRestoreJournal(value: unknown, targetPath: string): value is SqliteRe
     && record.version === 1
     && record.targetPath === targetPath
     && typeof record.stagedPath === "string"
-    && resolve(record.stagedPath) !== targetPath
     && typeof record.rollbackPath === "string"
-    && resolve(record.rollbackPath) !== targetPath
+    && (() => {
+      const staged = resolve(record.stagedPath);
+      const rollback = resolve(record.rollbackPath);
+      const stagedMatch = staged.match(/^(.+)\\.restore-([a-f0-9-]{36})\\.tmp$/);
+      const rollbackMatch = rollback.match(/^(.+)\\.rollback-([a-f0-9-]{36})\\.sqlite$/);
+      return stagedMatch !== null
+        && rollbackMatch !== null
+        && stagedMatch[1] === dirname(targetPath) + "/." + basename(targetPath)
+        && rollbackMatch[1] === targetPath
+        && stagedMatch[2] === rollbackMatch[2];
+    })()
     && typeof record.hadPreviousTarget === "boolean"
     && ["prepared", "previous-moved", "installed"].includes(String(record.phase))
     && isManifest(record.manifest);

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { copyFile, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
+import { basename, dirname, resolve, join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 export interface SqliteBackupManifest {
   readonly format: "shakeflake-sqlite-backup";
@@ -137,4 +139,91 @@ export async function verifySqliteBackup(
   }
   await assertSqliteIntegrity(destinationPath);
   return Object.freeze({ ...parsed });
+}
+
+
+export interface SqliteBackupRestoreResult {
+  readonly restoredPath: string;
+  /** Previous database retained here for an operator-controlled rollback. */
+  readonly rollbackPath: string | null;
+  readonly manifest: SqliteBackupManifest;
+  readonly integrity: "ok";
+}
+
+/**
+ * Restore a verified backup using same-directory staging and atomic renames.
+ *
+ * The target database must be closed by every process and must have no -wal or
+ * -shm sidecars. Callers must serialize restore operations for this target.
+ * The previous database is retained at rollbackPath after success.
+ */
+export async function restoreSqliteBackup(
+  backupPath: string,
+  targetPath: string,
+  manifestPath = backupPath + ".manifest.json"
+): Promise<SqliteBackupRestoreResult> {
+  assertPath(backupPath, "backupPath");
+  assertPath(targetPath, "targetPath");
+  assertPath(manifestPath, "manifestPath");
+  const source = resolve(backupPath);
+  const target = resolve(targetPath);
+  if (source === target || resolve(manifestPath) === target) {
+    throw new TypeError("The backup, manifest, and restore target must be distinct paths.");
+  }
+
+  // Verify the source before creating or moving any target-side files.
+  const manifest = await verifySqliteBackup(source, manifestPath);
+  const targetDirectory = dirname(target);
+  const token = randomUUID();
+  const stagedPath = join(targetDirectory, "." + basename(target) + ".restore-" + token + ".tmp");
+  const rollbackPath = target + ".rollback-" + token + ".sqlite";
+  let previousMoved = false;
+  let stagedInstalled = false;
+
+  try {
+    // A live WAL/SHM pair can contain state not represented by the main file.
+    for (const sidecar of [target + "-wal", target + "-shm"]) {
+      try {
+        await readFile(sidecar);
+        throw new Error("Restore target has SQLite sidecar files; close all connections and resolve them before restoring.");
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Restore target")) throw error;
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+
+    await copyFile(source, stagedPath);
+    await verifySqliteBackup(stagedPath, manifestPath);
+
+    try {
+      await rename(target, rollbackPath);
+      previousMoved = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+
+    try {
+      await rename(stagedPath, target);
+      stagedInstalled = true;
+      await assertSqliteIntegrity(target);
+    } catch (restoreError) {
+      if (stagedInstalled) {
+        try { await unlink(target); } catch { /* best-effort removal of failed candidate */ }
+      }
+      if (previousMoved) {
+        await rename(rollbackPath, target);
+        previousMoved = false;
+      }
+      throw restoreError;
+    }
+
+    return Object.freeze({
+      restoredPath: target,
+      rollbackPath: previousMoved ? rollbackPath : null,
+      manifest,
+      integrity: "ok"
+    });
+  } finally {
+    try { await unlink(stagedPath); } catch { /* staged file may already have been renamed */ }
+  }
 }

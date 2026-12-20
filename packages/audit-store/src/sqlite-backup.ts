@@ -222,6 +222,7 @@ async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise
   const targetName = basename(targetPath);
   const stagedPrefix = "." + targetName + ".restore-";
   const journalPrefix = targetName + ".restore-journal.json.tmp-";
+  const manifestPrefix = "." + targetName + ".rollback-manifest-";
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   let entries: Array<{ readonly name: string; isFile(): boolean }>;
   try { entries = await readdir(directory, { withFileTypes: true, encoding: "utf8" }); }
@@ -236,8 +237,12 @@ async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise
     const journalToken = entry.name.startsWith(journalPrefix)
       ? entry.name.slice(journalPrefix.length)
       : null;
+    const manifestToken = entry.name.startsWith(manifestPrefix) && entry.name.endsWith(".tmp")
+      ? entry.name.slice(manifestPrefix.length, -".tmp".length)
+      : null;
     if ((stagedToken !== null && uuidPattern.test(stagedToken))
-      || (journalToken !== null && uuidPattern.test(journalToken))) {
+      || (journalToken !== null && uuidPattern.test(journalToken))
+      || (manifestToken !== null && uuidPattern.test(manifestToken))) {
       try { await unlink(join(directory, entry.name)); removed = true; } catch { /* best-effort orphan cleanup */ }
     }
   }
@@ -389,6 +394,7 @@ async function recoverSqliteBackupRestoreUnlocked(
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
     await syncDirectory(dirname(target));
+    await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
 
@@ -406,6 +412,7 @@ async function recoverSqliteBackupRestoreUnlocked(
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
     await syncDirectory(dirname(target));
+    await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
 
@@ -413,6 +420,7 @@ async function recoverSqliteBackupRestoreUnlocked(
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
     await syncDirectory(dirname(target));
+    await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
 

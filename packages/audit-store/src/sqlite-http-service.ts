@@ -1,0 +1,259 @@
+import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import type { ExternalAuditHead } from "./external-anchor.js";
+
+export type AuditHeadAction = "read" | "compare-and-swap";
+
+export type AuditHeadAuthorization =
+  | { readonly status: "authorized"; readonly principalId: string }
+  | { readonly status: "unauthenticated" }
+  | { readonly status: "forbidden" };
+
+export interface SqliteHttpAuditHeadServiceOptions {
+  /** Authenticate and authorize each request before reading or replaying stored data. */
+  readonly authorize: (
+    request: Request,
+    logId: string,
+    action: AuditHeadAction
+  ) => AuditHeadAuthorization | Promise<AuditHeadAuthorization>;
+  readonly maxBodyBytes?: number;
+  readonly now?: () => Date;
+}
+
+interface StoredIdempotencyResult {
+  readonly bodyDigest: string;
+  readonly status: number;
+  readonly responseBody: string;
+}
+
+function json(status: number, value: unknown): Response {
+  return Response.json(value, { status, headers: { "cache-control": "no-store" } });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
+}
+
+function validHead(value: unknown, logId: string): value is ExternalAuditHead {
+  if (!isRecord(value)) return false;
+  return value.logId === logId &&
+    Number.isSafeInteger(value.entryCount) && Number(value.entryCount) >= 1 &&
+    typeof value.checkpointHeadDigest === "string" &&
+    /^[a-f0-9]{64}$/.test(value.checkpointHeadDigest) &&
+    typeof value.receiptHeadDigest === "string" &&
+    /^[a-f0-9]{64}$/.test(value.receiptHeadDigest) &&
+    exactKeys(value, ["logId", "entryCount", "checkpointHeadDigest", "receiptHeadDigest"]);
+}
+
+function sameHead(a: ExternalAuditHead | null, b: ExternalAuditHead | null): boolean {
+  return a === null ? b === null : b !== null &&
+    a.logId === b.logId && a.entryCount === b.entryCount &&
+    a.checkpointHeadDigest === b.checkpointHeadDigest &&
+    a.receiptHeadDigest === b.receiptHeadDigest;
+}
+
+function validTransition(
+  logId: string,
+  expected: ExternalAuditHead | null,
+  replacement: unknown
+): replacement is ExternalAuditHead {
+  if (!validHead(replacement, logId)) return false;
+  if (expected === null) return replacement.entryCount === 1;
+  return validHead(expected, logId) &&
+    replacement.entryCount === expected.entryCount + 1 &&
+    replacement.checkpointHeadDigest !== expected.checkpointHeadDigest &&
+    replacement.receiptHeadDigest !== expected.receiptHeadDigest;
+}
+
+/**
+ * Durable reference HTTP service for the external audit-head CAS protocol.
+ *
+ * The head update and idempotency outcome are committed in one SQLite
+ * transaction. Authentication/authorization is injected and runs before
+ * idempotency lookup, preventing cross-principal replay of stored outcomes.
+ */
+export class SqliteHttpAuditHeadService {
+  readonly #db: DatabaseSync;
+  readonly #authorize: SqliteHttpAuditHeadServiceOptions["authorize"];
+  readonly #maxBodyBytes: number;
+  readonly #now: () => Date;
+
+  constructor(db: DatabaseSync, options: SqliteHttpAuditHeadServiceOptions) {
+    this.#db = db;
+    this.#authorize = options.authorize;
+    this.#maxBodyBytes = options.maxBodyBytes ?? 16 * 1024;
+    this.#now = options.now ?? (() => new Date());
+    if (!Number.isSafeInteger(this.#maxBodyBytes) || this.#maxBodyBytes < 1) {
+      throw new TypeError("maxBodyBytes must be a positive safe integer.");
+    }
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS shakeflake_http_audit_heads (
+        log_id TEXT PRIMARY KEY,
+        entry_count INTEGER NOT NULL CHECK (entry_count >= 1),
+        checkpoint_head_digest TEXT NOT NULL,
+        receipt_head_digest TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS shakeflake_http_audit_idempotency (
+        principal_id TEXT NOT NULL,
+        log_id TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        body_digest TEXT NOT NULL,
+        response_status INTEGER NOT NULL,
+        response_body TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (principal_id, log_id, idempotency_key)
+      );
+    `);
+  }
+
+  async handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const match = url.pathname.match(/^\/v1\/audit-heads\/([^/]+)(?:\/(compare-and-swap))?$/);
+    if (!match || url.search || url.hash) return json(404, { error: "not_found" });
+
+    let logId: string;
+    try {
+      logId = decodeURIComponent(match[1]!);
+    } catch {
+      return json(400, { error: "invalid_log_id" });
+    }
+    if (!logId.trim() || logId.length > 512 || logId.includes("/")) {
+      return json(400, { error: "invalid_log_id" });
+    }
+
+    const action: AuditHeadAction = match[2] ? "compare-and-swap" : "read";
+    if ((action === "read" && request.method !== "GET") ||
+        (action === "compare-and-swap" && request.method !== "POST")) {
+      return json(405, { error: "method_not_allowed" });
+    }
+
+    let authorization: AuditHeadAuthorization;
+    try {
+      authorization = await this.#authorize(request, logId, action);
+    } catch {
+      return json(503, { error: "authorization_unavailable" });
+    }
+    if (authorization.status === "unauthenticated") return json(401, { error: "unauthenticated" });
+    if (authorization.status === "forbidden") return json(403, { error: "forbidden" });
+    if (authorization.status !== "authorized" ||
+        typeof authorization.principalId !== "string" ||
+        !authorization.principalId.trim()) {
+      return json(401, { error: "unauthenticated" });
+    }
+
+    if (action === "read") {
+      const head = this.#readHead(logId);
+      return head ? json(200, { head }) : json(404, { error: "head_not_found" });
+    }
+    return this.#compareAndSwap(request, logId, authorization.principalId);
+  }
+
+  #readHead(logId: string): ExternalAuditHead | null {
+    const row = this.#db.prepare(`
+      SELECT log_id, entry_count, checkpoint_head_digest, receipt_head_digest
+      FROM shakeflake_http_audit_heads WHERE log_id = ?
+    `).get(logId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return Object.freeze({
+      logId: String(row.log_id),
+      entryCount: Number(row.entry_count),
+      checkpointHeadDigest: String(row.checkpoint_head_digest),
+      receiptHeadDigest: String(row.receipt_head_digest)
+    });
+  }
+
+  async #compareAndSwap(request: Request, logId: string, principalId: string): Promise<Response> {
+    const key = request.headers.get("idempotency-key");
+    if (!key || !/^[a-f0-9]{64}$/.test(key)) return json(400, { error: "invalid_idempotency_key" });
+
+    const declaredLength = request.headers.get("content-length");
+    if (declaredLength !== null &&
+        (!/^\d+$/.test(declaredLength) || Number(declaredLength) > this.#maxBodyBytes)) {
+      return json(413, { error: "request_too_large" });
+    }
+
+    let rawBody: string;
+    try {
+      rawBody = await request.text();
+    } catch {
+      return json(400, { error: "invalid_body" });
+    }
+    if (new TextEncoder().encode(rawBody).byteLength > this.#maxBodyBytes) {
+      return json(413, { error: "request_too_large" });
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      return json(400, { error: "invalid_json" });
+    }
+    if (!isRecord(payload) || !exactKeys(payload, ["expected", "replacement"])) {
+      return json(400, { error: "invalid_payload" });
+    }
+    const expected = payload.expected;
+    const replacement = payload.replacement;
+    if (expected !== null && !validHead(expected, logId)) {
+      return json(400, { error: "invalid_expected_head" });
+    }
+    if (!validTransition(logId, expected as ExternalAuditHead | null, replacement)) {
+      return json(400, { error: "invalid_transition" });
+    }
+
+    const bodyDigest = createHash("sha256").update(rawBody, "utf8").digest("hex");
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const prior = this.#db.prepare(`
+        SELECT body_digest, response_status, response_body
+        FROM shakeflake_http_audit_idempotency
+        WHERE principal_id = ? AND log_id = ? AND idempotency_key = ?
+      `).get(principalId, logId, key) as Record<string, unknown> | undefined;
+      if (prior) {
+        this.#db.exec("COMMIT");
+        if (prior.body_digest !== bodyDigest) return json(409, { error: "idempotency_key_reused" });
+        const status = Number(prior.response_status);
+        const body = String(prior.response_body);
+        return status === 204
+          ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } })
+          : new Response(body, { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      }
+
+      const current = this.#readHead(logId);
+      const status = sameHead(current, expected as ExternalAuditHead | null) ? 204 : 409;
+      const responseBody = status === 204 ? "" : JSON.stringify({ error: "stale_predecessor" });
+      if (status === 204) {
+        const next = replacement as ExternalAuditHead;
+        this.#db.prepare(`
+          INSERT INTO shakeflake_http_audit_heads
+            (log_id, entry_count, checkpoint_head_digest, receipt_head_digest, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(log_id) DO UPDATE SET
+            entry_count=excluded.entry_count,
+            checkpoint_head_digest=excluded.checkpoint_head_digest,
+            receipt_head_digest=excluded.receipt_head_digest,
+            updated_at=excluded.updated_at
+        `).run(logId, next.entryCount, next.checkpointHeadDigest,
+          next.receiptHeadDigest, this.#now().toISOString());
+      }
+      this.#db.prepare(`
+        INSERT INTO shakeflake_http_audit_idempotency
+          (principal_id, log_id, idempotency_key, body_digest, response_status, response_body, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(principalId, logId, key, bodyDigest, status, responseBody, this.#now().toISOString());
+      this.#db.exec("COMMIT");
+      return status === 204
+        ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } })
+        : json(409, { error: "stale_predecessor" });
+    } catch (error) {
+      try { this.#db.exec("ROLLBACK"); } catch { /* transaction already closed */ }
+      throw error;
+    }
+  }
+}

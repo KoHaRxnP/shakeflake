@@ -44,7 +44,8 @@ async function syncDirectory(path: string): Promise<DirectorySyncStatus> {
     return "synced";
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (["EINVAL", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM", "EACCES", "EBADF"].includes(String(code))) {
+    if (["EINVAL", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(String(code))
+      || (process.platform === "win32" && code === "EPERM")) {
       return "unsupported";
     }
     throw error;

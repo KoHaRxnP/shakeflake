@@ -29,7 +29,7 @@ export interface SqliteRecoverySnapshot {
 /**
  * Read-only inventory plus explicit restore/recovery operations.
  * Inspection never repairs journals or mutates backup generations.
- * Callers must serialize rotations and restores across processes.
+ * Mutating operations use cooperative filesystem locks; stale locks require operator recovery.
  */
 export class SqliteRecoveryManager {
   readonly #directoryPath: string;

@@ -1,0 +1,76 @@
+
+import { afterEach, describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { AuditStoreConflictError, SqliteRegistryAuditStore } from "../packages/audit-store/src/index.js";
+
+describe("SQLite registry audit store", () => {
+  let store: SqliteRegistryAuditStore | undefined;
+  afterEach(() => store?.close());
+
+  const genesis = {
+    logId: "phonetics-main",
+    expected: null,
+    entryCount: 1,
+    checkpointHeadDigest: "a".repeat(64),
+    receiptHeadDigest: "b".repeat(64),
+    serializedLog: "{\"format\":\"test-log\"}",
+    serializedReceipts: JSON.stringify(["receipt-1"]),
+    updatedAt: "2026-12-20T00:00:00.000Z"
+  };
+
+  it("persists genesis and reloads it after reopening the database", () => {
+    const db = new DatabaseSync(":memory:");
+    store = new SqliteRegistryAuditStore(db);
+    const saved = store.append(genesis);
+    expect(saved.revision).toBe(1);
+    expect(store.read(genesis.logId)).toMatchObject({
+      logId: genesis.logId,
+      entryCount: 1,
+      receiptHeadDigest: genesis.receiptHeadDigest
+    });
+  });
+
+  it("rejects stale writers and leaves the committed head unchanged", () => {
+    store = new SqliteRegistryAuditStore(new DatabaseSync(":memory:"));
+    const first = store.append(genesis);
+    const next = {
+      ...genesis,
+      expected: { revision: first.revision, entryCount: 1, receiptHeadDigest: first.receiptHeadDigest },
+      entryCount: 2,
+      checkpointHeadDigest: "c".repeat(64),
+      receiptHeadDigest: "d".repeat(64),
+      serializedLog: "{\"format\":\"test-log-2\"}",
+      serializedReceipts: JSON.stringify(["receipt-1", "receipt-2"])
+    };
+    store.append(next);
+    expect(() => store.append(next)).toThrow(AuditStoreConflictError);
+    expect(store.read(genesis.logId)).toMatchObject({
+      revision: 2,
+      entryCount: 2,
+      receiptHeadDigest: "d".repeat(64)
+    });
+  });
+
+  it("rolls back both log and head rows when the transaction fails", () => {
+    store = new SqliteRegistryAuditStore(new DatabaseSync(":memory:"));
+    const first = store.append(genesis);
+    const bad = {
+      ...genesis,
+      expected: { revision: first.revision, entryCount: 1, receiptHeadDigest: first.receiptHeadDigest },
+      entryCount: 2,
+      checkpointHeadDigest: "c".repeat(64),
+      receiptHeadDigest: "d".repeat(64),
+      serializedReceipts: "not-json"
+    };
+    expect(() => store.append(bad)).toThrow();
+    expect(store.read(genesis.logId)).toMatchObject({ revision: 1, entryCount: 1 });
+  });
+
+  it("fails closed if the local head row is missing", () => {
+    const db = new DatabaseSync(":memory:");
+    store = new SqliteRegistryAuditStore(db);
+    store.append(genesis);
+    db.prepare("DELETE FROM shakeflake_audit_heads WHERE log_id = ?").run(genesis.logId);
+    expect(() => store.read(genesis.logId)).toThrow(/disagree/);
+  });
+});

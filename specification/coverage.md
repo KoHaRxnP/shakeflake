@@ -85,3 +85,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Historical checkpoint signer evaluation | Initial implementation | Authority-chain verification can optionally evaluate each signer's trust and validity at the checkpoint's signed `createdAt` value, allowing a properly rotated, formerly trusted signer to authenticate an earlier checkpoint. This is not trusted timestamping: `createdAt` is a signer-controlled claim. Current-state evaluation remains the default and fails closed for revoked keys. |
+
+
+| Historical registry snapshot audit | Initial implementation | An optional snapshot-aware verifier checks every checkpoint against its corresponding historical registry snapshot, validates checkpoint linkage and signatures, requires lifecycle history to remain an append-only prefix across snapshots, and validates each snapshot's lifecycle history semantics. This detects omitted/re-written lifecycle events among supplied snapshots but cannot prove that snapshots were not omitted before the supplied chain or that the snapshots were independently retained. External head pinning and trusted storage remain necessary. |

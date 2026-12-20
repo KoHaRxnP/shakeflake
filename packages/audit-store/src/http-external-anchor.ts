@@ -152,7 +152,12 @@ export class HttpExternalAuditHeadCas implements ExternalAuditHeadCas, ExternalA
       ? (payload as { head: ExternalAuditHead }).head
       : undefined;
     validateHead(head, logId);
-    return Object.freeze({ ...head });
+    return Object.freeze({
+      logId: head.logId,
+      entryCount: head.entryCount,
+      checkpointHeadDigest: head.checkpointHeadDigest,
+      receiptHeadDigest: head.receiptHeadDigest
+    });
   }
 
   async compareAndSwap(

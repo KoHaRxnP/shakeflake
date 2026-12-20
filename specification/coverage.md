@@ -109,3 +109,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Crash-resumable external audit append protocol | Initial implementation | Defines durable staging-journal and external CAS contracts plus orchestration and restart recovery. Recovery retries remote CAS only when the external head still equals the predecessor, finalizes when it already equals the candidate, and rejects divergent state. A concrete durable journal backend and provider-specific CAS implementation remain unimplemented. |
+
+
+| Durable SQLite external append journal | Initial implementation | Adds a SQLite-backed staging journal sharing the audit store connection. It atomically enforces one pending append per log, checks the active local predecessor, persists the full candidate with a SHA-256 corruption check, supports idempotent staging/finalization, and atomically commits the log/local head while recording completed operation IDs. Restart recovery is tested against a file-backed SQLite database. The external provider still must supply atomic CAS; local journaling does not create a distributed transaction or authenticate candidate signatures. |

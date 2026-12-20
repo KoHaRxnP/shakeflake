@@ -332,6 +332,16 @@ describe("SQLite recovery manager diagnostics", () => {
     } finally { recovered.close(); }
     await expect(fs.access(targetPath + ".restore-journal.json")).rejects.toThrow();
     await expect(fs.access(stagedPath)).rejects.toThrow();
+
+    const recoveredBytes = await fs.readFile(targetPath);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "nothing-to-recover",
+      rollbackPath: null,
+      reason: null
+    });
+    expect(await fs.readFile(targetPath)).toEqual(recoveredBytes);
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+    await expect(fs.access(targetPath + ".restore-journal.json")).rejects.toThrow();
   });
 
   it("preserves an unexpected target occupant before installing a validated recovery candidate", async () => {
@@ -429,6 +439,17 @@ describe("SQLite recovery manager diagnostics", () => {
     } finally { retained.close(); }
     await expect(fs.access(journalPath)).rejects.toThrow();
     await expect(fs.access(stagedPath)).rejects.toThrow();
+
+    const installedBytes = await fs.readFile(targetPath);
+    const rollbackBytes = await fs.readFile(rollbackPath);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "nothing-to-recover",
+      rollbackPath: null,
+      reason: null
+    });
+    expect(await fs.readFile(targetPath)).toEqual(installedBytes);
+    expect(await fs.readFile(rollbackPath)).toEqual(rollbackBytes);
+    await expect(fs.access(journalPath)).rejects.toThrow();
   });
 
 

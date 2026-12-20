@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { rename, unlink, writeFile } from "node:fs/promises";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 
 export interface SqliteBackupManifest {
@@ -121,7 +121,7 @@ export async function verifySqliteBackup(
 ): Promise<SqliteBackupManifest> {
   assertPath(destinationPath, "destinationPath");
   assertPath(manifestPath, "manifestPath");
-  const raw = await (await import("node:fs/promises")).readFile(manifestPath, "utf8");
+  const raw = await readFile(manifestPath, "utf8");
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

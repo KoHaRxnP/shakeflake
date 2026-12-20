@@ -179,7 +179,7 @@ async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const stagedToken = entry.name.startsWith(stagedPrefix)
-      ? entry.name.slice(stagedPrefix.length).replace(/\\.tmp$/, "")
+      ? entry.name.slice(stagedPrefix.length).replace(/\.tmp$/, "")
       : null;
     const journalToken = entry.name.startsWith(journalPrefix)
       ? entry.name.slice(journalPrefix.length)

@@ -287,6 +287,56 @@ export async function recoverSqliteBackupRestore(
   });
 }
 
+export interface SqliteBackupRestoreState {
+  readonly status: "none" | "valid" | "invalid";
+  readonly targetPath: string;
+  readonly journalPath: string;
+  readonly phase: SqliteRestoreJournal["phase"] | null;
+  readonly hadPreviousTarget: boolean | null;
+  readonly stagedExists: boolean | null;
+  readonly rollbackExists: boolean | null;
+  readonly error: string | null;
+}
+
+/** Inspect a restore journal without changing files or attempting recovery. */
+export async function inspectSqliteBackupRestoreState(
+  targetPath: string
+): Promise<SqliteBackupRestoreState> {
+  assertPath(targetPath, "targetPath");
+  const target = resolve(targetPath);
+  const journalPath = target + ".restore-journal.json";
+  if (!await exists(journalPath)) {
+    return Object.freeze({
+      status: "none", targetPath: target, journalPath, phase: null,
+      hadPreviousTarget: null, stagedExists: null, rollbackExists: null, error: null
+    });
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(journalPath, "utf8"));
+  } catch {
+    return Object.freeze({
+      status: "invalid", targetPath: target, journalPath, phase: null,
+      hadPreviousTarget: null, stagedExists: null, rollbackExists: null,
+      error: "Restore journal is unreadable."
+    });
+  }
+  if (!isRestoreJournal(parsed, target)) {
+    return Object.freeze({
+      status: "invalid", targetPath: target, journalPath, phase: null,
+      hadPreviousTarget: null, stagedExists: null, rollbackExists: null,
+      error: "Restore journal has an invalid format or target binding."
+    });
+  }
+  const [stagedExists, rollbackExists] = await Promise.all([
+    exists(parsed.stagedPath), exists(parsed.rollbackPath)
+  ]);
+  return Object.freeze({
+    status: "valid", targetPath: target, journalPath, phase: parsed.phase,
+    hadPreviousTarget: parsed.hadPreviousTarget, stagedExists, rollbackExists, error: null
+  });
+}
+
 export interface SqliteBackupRestoreResult {
   readonly restoredPath: string;
   /** Previous database retained here for an operator-controlled rollback. */

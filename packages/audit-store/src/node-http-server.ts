@@ -33,6 +33,9 @@ function toFetchRequest(
 ): Request {
   const method = incoming.method ?? "GET";
   const target = incoming.url ?? "/";
+  if (!target.startsWith("/") || target.startsWith("//")) {
+    throw new TypeError("Only origin-form HTTP request targets are accepted.");
+  }
   const url = new URL(target, requestOrigin);
   const headers = toFetchHeaders(incoming);
   if (method === "GET" || method === "HEAD") {
@@ -81,7 +84,8 @@ export function createNodeHttpAuditHeadServer(
 ): Server {
   const requestOrigin = options.requestOrigin ?? "http://shakeflake.internal";
   const parsedOrigin = new URL(requestOrigin);
-  if (parsedOrigin.pathname !== "/" || parsedOrigin.search || parsedOrigin.hash ||
+  if ((parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") ||
+      parsedOrigin.pathname !== "/" || parsedOrigin.search || parsedOrigin.hash ||
       parsedOrigin.username || parsedOrigin.password) {
     throw new TypeError("requestOrigin must be an origin without path, query, fragment, or credentials.");
   }

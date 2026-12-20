@@ -27,7 +27,7 @@ describe("Node HTTP audit-head server adapter", () => {
     const authorize = createBearerAuditHeadAuthorizer({
       authenticate: token => token === "valid-token" ? { id: "service-client" } : null,
       authorize: (principal, logId, action) =>
-        principal.id === "service-client" && logId.startsWith("tenant-a/") &&
+        principal.id === "service-client" && logId.startsWith("tenant-a-") &&
         (action === "read" || action === "compare-and-swap")
     });
     const service = new SqliteHttpAuditHeadService(db, { authorize });
@@ -38,13 +38,13 @@ describe("Node HTTP audit-head server adapter", () => {
       server.listen(0, "127.0.0.1", resolve);
     });
     const address = server.address() as AddressInfo;
-    const base = `http://127.0.0.1:${address.port}/v1/audit-heads/tenant-a%2Fregistry`;
+    const base = `http://127.0.0.1:${address.port}/v1/audit-heads/tenant-a-registry`;
     const headers = {
       authorization: "Bearer valid-token",
       "content-type": "application/json"
     };
     const replacement = {
-      logId: "tenant-a/registry",
+      logId: "tenant-a-registry",
       entryCount: 1,
       checkpointHeadDigest: "a".repeat(64),
       receiptHeadDigest: "b".repeat(64)
@@ -53,7 +53,7 @@ describe("Node HTTP audit-head server adapter", () => {
     const unauthorized = await fetch(base);
     expect(unauthorized.status).toBe(401);
 
-    const denied = await fetch(base.replace("tenant-a%2Fregistry", "tenant-b%2Fregistry"), {
+    const denied = await fetch(base.replace("tenant-a-registry", "tenant-b-registry"), {
       headers
     });
     expect(denied.status).toBe(403);

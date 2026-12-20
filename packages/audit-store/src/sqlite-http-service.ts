@@ -170,6 +170,8 @@ export class SqliteHttpAuditHeadService {
   }
 
   async #compareAndSwap(request: Request, logId: string, principalId: string): Promise<Response> {
+    const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (contentType !== "application/json") return json(415, { error: "unsupported_media_type" });
     const key = request.headers.get("idempotency-key");
     if (!key || !/^[a-f0-9]{64}$/.test(key)) return json(400, { error: "invalid_idempotency_key" });
 

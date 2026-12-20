@@ -155,3 +155,10 @@ The HTTP service exposes an explicit, bounded `pruneIdempotencyRecords(olderThan
 `SqliteHttpAuditHeadService.healthCheck()` runs SQLite's bounded `PRAGMA quick_check(1)` and verifies that the two service tables and the idempotency-retention index exist. It returns only `healthy/unhealthy` plus integrity/schema status enums; database exception text is not exposed. This is an operational diagnostic, not a full forensic integrity proof or a replacement for restore testing.
 
 `getStatistics(logId?)` reports the number of audit heads, idempotency outcomes, and oldest/newest idempotency timestamps, optionally scoped to one log. It deliberately excludes principal IDs and idempotency keys. Statistics are a point-in-time observation and are not a transactionally consistent snapshot across concurrent writers.
+
+
+### Online backup and restore verification
+
+The audit-store package exports `backupSqliteDatabase(source, destinationPath)`. It uses the native `node:sqlite` online backup API, then opens the destination read-only and requires `PRAGMA quick_check(1)` to return `ok` before reporting success. The returned result includes the destination path and copied page count. The destination file is overwritten if it already exists.
+
+A verified backup is not a complete disaster-recovery plan. Operators remain responsible for encryption, access controls, off-site replication, retention, monitoring, and periodic restore drills. A successful quick check verifies SQLite structural integrity, not the authenticity or semantic correctness of audit records. The native backup API requires Node.js 22.16.0 or later, so the workspace engine minimum is now `>=22.16.0`.

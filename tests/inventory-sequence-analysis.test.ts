@@ -1026,7 +1026,7 @@ describe("inventory sequence analysis", () => {
       appendVerificationKeyRegistryAuditLogWithRegistry,
       verifyVerificationKeyRegistryAuditLogWithRegistry,
       serializeVerificationKeyRegistryAuditLog, deserializeVerificationKeyRegistryAuditLog,
-      rotateVerificationKey, revokeVerificationKey
+      rotateVerificationKey
     } = await import("../packages/analyzer/src/key-registry.js");
     const authorityA = await crypto.subtle.generateKey(
       { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]

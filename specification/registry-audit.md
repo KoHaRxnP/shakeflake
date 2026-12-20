@@ -1,0 +1,62 @@
+# Registry audit log and independent head anchoring
+
+This guide describes the application protocol around Shakeflake's immutable registry audit log. The library validates signed records and creates immutable values; it is not a transactional database or an independent trust store.
+
+## Security boundaries
+
+Keep these three objects separate:
+
+1. **Subject registry** — the registry snapshot whose keys and lifecycle events are being audited.
+2. **Authority registry** — caller-maintained public keys permitted to sign registry checkpoints and audit-head receipts. Its lifecycle history must be validated and maintained separately from the subject registry.
+3. **External head anchor** — the latest signed audit-head receipt digest retained outside the audit log, ideally in a separately controlled store or service.
+
+A SHA-256 digest inside the same mutable log is not an independent anchor. An attacker who can rewrite both the log and its local digest can rewrite the pair. A detached signature authenticates the signed statement under the signer's key; it does not by itself prove that the latest statement has not been rolled back.
+
+## Receipt chain
+
+A `RegistryAuditHeadReceipt` signs:
+
+- a stable caller-generated `logId`;
+- the current audit-log `entryCount`;
+- the latest `headCheckpointDigest`;
+- the predecessor receipt digest (null only for the first receipt);
+- `createdAt` and `signerKeyId`.
+
+The receipt chain requires a stable log ID, strictly consecutive entry counts, a changed checkpoint head at each step, chronological receipt timestamps, valid predecessor links, valid signatures, and an authority key with the `registry-checkpoint-signing` purpose.
+
+The timestamp is signer-asserted, not trusted timestamping. Historical checkpoint-signer evaluation remains an explicit policy choice and does not turn signer-controlled time into an independent time proof.
+
+## Genesis
+
+1. Create a genesis registry checkpoint whose predecessor is null.
+2. Create the audit log with `createVerificationKeyRegistryAuditLogWithRegistry`.
+3. Create the first receipt with `createRegistryAuditHeadReceipt`, using a stable `logId` and no predecessor receipt digest.
+4. Compute/obtain the receipt-chain head with `verifyRegistryAuditHeadReceiptChain`.
+5. Store the log and receipt, and pin the returned `headReceiptDigest` in an independently controlled anchor.
+
+The external anchor should retain at least the log ID, entry count, latest checkpoint digest, and receipt digest. The receipt itself contains the first three; the receipt digest is calculated by the verifier.
+
+## Append protocol
+
+For each append, the storage adapter should perform the following logical operation:
+
+1. Read the current audit log, complete receipt chain, and independently pinned head receipt digest.
+2. Verify the receipt chain with `verifyRegistryAuditHeadReceiptChain`, supplying the pinned digest and expected log ID.
+3. Verify that the latest receipt describes the stored log with `verifyRegistryAuditHeadReceiptsAgainstLog`. For historical signer evaluation, pass `evaluateSignerAtCheckpointTime: true` and an explicit effective-time policy where appropriate.
+4. Build the next signed checkpoint so its `previousCheckpointDigest` is exactly the verified current checkpoint head.
+5. Call `appendVerificationKeyRegistryAuditLogWithRegistryCAS` with the observed checkpoint head and entry count. This rejects stale in-memory snapshots and a checkpoint that extends a different head.
+6. Create the next receipt with `createRegistryAuditHeadReceipt`, setting `previousReceiptDigest` to the verified previous receipt-chain head.
+7. In **one durable transaction**, compare the persisted log/anchor version against the values read in step 1, then write the extended log, new receipt, and new independently pinned receipt digest.
+
+The database transaction in step 7 is essential. The library's CAS API is an in-memory guard; it cannot coordinate concurrent processes or make storage writes atomic. If the storage compare-and-swap fails, discard the candidate values, reread the latest state, and rebuild the checkpoint and receipt from that state. Do not retry by simply changing predecessor fields on already-signed objects.
+
+## Verification
+
+- Use `verifyRegistryAuditHeadReceiptChain` with `expectedHeadReceiptDigest` from the independent anchor. This detects receipt-chain truncation or rollback relative to that pinned value.
+- Use `verifyRegistryAuditHeadReceiptsAgainstLog` to bind the latest signed receipt to the supplied audit log.
+- Continue to verify the audit log against the authority registry and trust policy. Receipt verification does not replace checkpoint or subject-snapshot verification.
+- Validate the authority registry lifecycle history and manage its trusted state through a separate process. The authority registry itself needs its own independently retained trust anchor if its rollback is in scope.
+
+## Limits
+
+This protocol does not provide a certificate chain, public transparency log, trusted timestamping, hardware-backed key custody, authenticated revocation feed, distributed consensus, or automatic durable storage. The application must define log-ID allocation, key custody, authorization, backup/retention, external anchor access control, transaction isolation, and recovery procedures. If the independent anchor is unavailable, the application must not silently accept an unpinned older receipt chain as current.

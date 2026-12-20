@@ -153,3 +153,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Retained SQLite rollback inventory | Initial implementation | `listSqliteRollbackFiles(target)` and recovery-manager `inspect(target)` enumerate exact target-bound rollback filenames, report valid/invalid SQLite quick_check status, size, and a freshly computed SHA-256 for valid candidates. Inspection is read-only; the digest is not an anchored historical checksum, and invalid candidates are preserved. |
+
+
+| Explicit SQLite rollback | Initial implementation | `rollbackSqliteBackup(target, rollbackPath)` and recovery-manager `rollback()` require an exact UUID-named rollback file beside the target, verify SQLite integrity, create a temporary digest manifest, and use the existing staged restore journal and target lock. The selected rollback source remains intact; the current target is retained as a new rollback candidate. Recovery uses the existing explicit restore recovery API. Digest is generated at operation time and does not establish historical authenticity. |

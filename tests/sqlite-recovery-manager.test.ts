@@ -185,6 +185,49 @@ describe("SQLite recovery manager diagnostics", () => {
       .toThrow(/exact rollback file/);
   });
 
+  it("recognizes an already-installed rollback after interruption before journal cleanup", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('already-installed');");
+    target.close();
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "a".repeat(64)
+    };
+    await fs.writeFile(stagedPath, "orphaned staging bytes");
+    await fs.writeFile(targetPath + ".restore-journal.json", JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      rollbackPath: null,
+      reason: null
+    });
+    const recovered = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(recovered.prepare("SELECT value FROM sample").get()).toEqual({ value: "already-installed" });
+    } finally { recovered.close(); }
+    await expect(fs.access(targetPath + ".restore-journal.json")).rejects.toThrow();
+    await expect(fs.access(stagedPath)).rejects.toThrow();
+  });
+
   it("preserves an unexpected target occupant before installing a validated recovery candidate", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");

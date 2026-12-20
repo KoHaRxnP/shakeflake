@@ -196,7 +196,7 @@ export class SqliteHttpAuditHeadService {
     if (authorization.status !== "authorized" ||
         typeof authorization.principalId !== "string" ||
         !authorization.principalId.trim() || authorization.principalId.length > 256 ||
-        /[\\u0000-\\u001f\\u007f]/.test(authorization.principalId)) {
+        /[\u0000-\u001f\u007f]/.test(authorization.principalId)) {
       return json(401, { error: "unauthenticated" });
     }
 

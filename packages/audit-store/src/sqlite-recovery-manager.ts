@@ -1,7 +1,8 @@
 import {
   inspectSqliteBackupRestoreState,
   recoverSqliteBackupRestore,
-  restoreSqliteBackup,\n  rollbackSqliteBackup,
+  restoreSqliteBackup,
+  rollbackSqliteBackup,
   type SqliteBackupRestoreRecoveryResult,
   type SqliteBackupRestoreResult,
   type SqliteBackupRestoreState,

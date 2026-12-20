@@ -93,7 +93,11 @@ export function createNodeHttpAuditHeadServer(
         const response = await service.handle(request);
         await writeFetchResponse(response, outgoing);
       } catch (error) {
-        options.onError?.(error);
+        try {
+          options.onError?.(error);
+        } catch {
+          // Error reporting must not prevent the generic HTTP failure response.
+        }
         writeFailure(outgoing);
       }
     })();

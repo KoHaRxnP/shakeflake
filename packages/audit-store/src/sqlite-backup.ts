@@ -318,6 +318,7 @@ export async function recoverSqliteBackupRestore(
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
     await syncDirectory(dirname(target));
+    await syncDirectory(dirname(target));
     await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({
       status: "completed",
@@ -357,6 +358,7 @@ export async function recoverSqliteBackupRestore(
     }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
+    await syncDirectory(dirname(target));
     await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
@@ -373,6 +375,7 @@ export async function recoverSqliteBackupRestore(
     }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
+    await syncDirectory(dirname(target));
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
 
@@ -389,12 +392,14 @@ export async function recoverSqliteBackupRestore(
     }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
+    await syncDirectory(dirname(target));
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
 
   if (!journal.hadPreviousTarget && !targetExists) {
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
+    await syncDirectory(dirname(target));
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
   }
 

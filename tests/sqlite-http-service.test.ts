@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdtempSync, readdirSync, renameSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, listSqliteBackupGenerations, recoverSqliteBackupRestore, restoreSqliteBackup, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, inspectSqliteBackupRestoreState, listSqliteBackupGenerations, recoverSqliteBackupRestore, restoreSqliteBackup, SqliteHttpAuditHeadService, SqliteRecoveryManager, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {

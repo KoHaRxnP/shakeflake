@@ -445,7 +445,7 @@ describe("SQLite recovery manager diagnostics", () => {
     rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
     rollback.close();
     const orphanJournalTemp = targetPath + ".restore-journal.json.tmp-" + randomUUID();
-    await fs.writeFile(orphanJournalTemp, JSON.stringify({ phase: "installed" }) + "\\n");
+    await fs.writeFile(orphanJournalTemp, JSON.stringify({ phase: "installed" }) + "\n");
 
     const manager = new SqliteRecoveryManager(directory);
     await expect(manager.recover(targetPath)).resolves.toMatchObject({

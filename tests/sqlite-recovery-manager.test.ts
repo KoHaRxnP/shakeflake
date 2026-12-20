@@ -151,8 +151,8 @@ describe("SQLite recovery manager diagnostics", () => {
   it("rejects a rollback path that is not an exact target-bound generated file", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const manager = new SqliteRecoveryManager(directory);
-    await expect(manager.rollback(join(directory, "target.sqlite"), join(directory, "other.sqlite")))
-      .rejects.toThrow(/exact rollback file/);
+    expect(() => manager.rollback(join(directory, "target.sqlite"), join(directory, "other.sqlite")))
+      .toThrow(/exact rollback file/);
   });
 
 });

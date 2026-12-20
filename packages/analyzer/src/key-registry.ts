@@ -765,14 +765,20 @@ export interface RegistryCheckpointAuthorityChainVerification {
 /**
  * Verify a checkpoint chain using a separately supplied authority registry.
  * The authority registry must be selected and maintained by the caller in a
- * distinct trust domain from the subject registry being checkpointed.
+ * distinct trust domain from the subject registry being checkpointed. By default,
+ * signer trust is evaluated at the relying party current evaluation time. Optional
+ * checkpoint-time evaluation uses the signed createdAt claim; it is not trusted timestamping.
  */
 export async function verifyVerificationKeyRegistryCheckpointChainWithRegistry(
   checkpoints: readonly SignedVerificationKeyRegistryCheckpoint[],
   subjectRegistry: VerificationKeyRegistry,
   authorityRegistry: VerificationKeyRegistry,
   policy: VerificationTrustPolicy = {},
-  options: { readonly expectedHeadCheckpointDigest?: string } = {}
+  options: {
+    readonly expectedHeadCheckpointDigest?: string;
+    /** Evaluate each signer at the checkpoint's claimed creation time. */
+    readonly evaluateSignerAtCheckpointTime?: boolean;
+  } = {}
 ): Promise<RegistryCheckpointAuthorityChainVerification> {
   if (!Array.isArray(checkpoints)) throw new TypeError("Checkpoint chain must be an array.");
   if (checkpoints.length === 0) {
@@ -807,7 +813,9 @@ export async function verifyVerificationKeyRegistryCheckpointChainWithRegistry(
       });
     };
     if (!record) return fail("unknown-key", `Checkpoint ${index} references unknown authority key '${keyId}'.`);
-    const trust = evaluateVerificationKeyTrust(record, policy);
+    const trust = evaluateVerificationKeyTrust(record, options.evaluateSignerAtCheckpointTime
+      ? { ...policy, evaluatedAt: checkpoint.createdAt }
+      : policy);
     if (!record.purposes.includes("registry-checkpoint-signing")) {
       return fail("wrong-purpose", `Authority key '${keyId}' lacks registry-checkpoint-signing purpose.`, trust);
     }

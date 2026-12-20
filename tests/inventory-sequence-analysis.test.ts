@@ -800,12 +800,11 @@ describe("inventory sequence analysis", () => {
       updated, authority.privateKey, "chain-authority",
       { createdAt: "2026-12-20T11:00:00.000Z", previousCheckpointDigest: firstResult.checkpointDigest }
     );
+    const secondResult = await verifyVerificationKeyRegistryCheckpoint(second, updated, authority.publicKey);
+    if (secondResult.status !== "valid") throw new Error("Expected second checkpoint to verify.");
     const verified = await verifyVerificationKeyRegistryCheckpointChain(
       [first, second], updated, authority.publicKey,
-      { expectedHeadCheckpointDigest: (await verifyVerificationKeyRegistryCheckpoint(second, updated, authority.publicKey)).status === "valid"
-        ? (await verifyVerificationKeyRegistryCheckpoint(second, updated, authority.publicKey) as { checkpointDigest: string }).checkpointDigest
-        : undefined,
-        expectedSignerKeyId: "chain-authority" }
+      { expectedHeadCheckpointDigest: secondResult.checkpointDigest, expectedSignerKeyId: "chain-authority" }
     );
     expect(verified).toMatchObject({ status: "valid", checkpointCount: 2, verifiedCheckpointCount: 2 });
     expect((await verifyVerificationKeyRegistryCheckpointChain(

@@ -114,6 +114,7 @@ export class HttpExternalAuditHeadCas implements ExternalAuditHeadCas, ExternalA
   async #request(url: string, init: RequestInit): Promise<Response> {
     const token = await this.#getAccessToken?.();
     const headers = new Headers(this.#headers);
+    new Headers(init.headers).forEach((value, key) => headers.set(key, value));
     headers.set("accept", "application/json");
     if (init.body !== undefined) headers.set("content-type", "application/json");
     if (token) headers.set("authorization", `Bearer ${token}`);

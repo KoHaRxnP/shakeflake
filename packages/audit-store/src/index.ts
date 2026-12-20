@@ -7,3 +7,4 @@ export * from "./http-external-anchor.js";
 export * from "./sqlite-http-service.js";
 export * from "./node-http-server.js";
 export * from "./bearer-authorizer.js";
+export * from "./sqlite-backup.js";

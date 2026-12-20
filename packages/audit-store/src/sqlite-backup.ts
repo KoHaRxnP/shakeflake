@@ -158,7 +158,7 @@ interface SqliteRestoreJournal {
 async function writeRestoreJournal(path: string, journal: SqliteRestoreJournal): Promise<void> {
   const temporary = path + ".tmp-" + randomUUID();
   try {
-    await writeFile(temporary, JSON.stringify(journal) + "\\n", { flag: "wx" });
+    await writeFile(temporary, JSON.stringify(journal) + "\n", { flag: "wx" });
     await rename(temporary, path);
   } catch (error) {
     try { await unlink(temporary); } catch { /* best-effort temporary-file cleanup */ }

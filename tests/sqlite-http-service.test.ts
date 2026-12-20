@@ -456,6 +456,49 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it("recognizes a valid restored prior target when journal cleanup was interrupted", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-stale-journal-"));
+    const source = new DatabaseSync(":memory:");
+    const prior = new DatabaseSync(join(directory, "target.sqlite"));
+    databases.push(source, prior);
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const journalPath = targetPath + ".restore-journal.json";
+    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
+    try {
+      source.exec("CREATE TABLE replacement (value TEXT NOT NULL)");
+      await backupSqliteDatabase(source, backupPath);
+      const manifest = await verifySqliteBackup(backupPath);
+      prior.exec("CREATE TABLE original (value TEXT NOT NULL)");
+      prior.prepare("INSERT INTO original VALUES (?)").run("preserved");
+      prior.close();
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "previous-moved",
+        manifest
+      }));
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "rolled-back",
+        targetPath,
+        rollbackPath: null
+      });
+      const restored = new DatabaseSync(targetPath, { readOnly: true });
+      expect(restored.prepare("SELECT value FROM original").get()).toEqual({ value: "preserved" });
+      restored.close();
+      expect(existsSync(journalPath)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("does not replace the target when a retained rollback candidate is not a valid SQLite database", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-invalid-rollback-"));
     const source = new DatabaseSync(":memory:");

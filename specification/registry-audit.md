@@ -77,3 +77,17 @@ The package now includes `SqliteExternalAuditAppendJournal`. Construct it with t
 ### SQLite external head CAS adapter
 
 `SqliteExternalAuditHeadCas` provides an atomic compare-and-swap adapter backed by a second SQLite database. It validates genesis and append transitions, serializes writers with `BEGIN IMMEDIATE`, and returns `false` when the observed head no longer equals the expected predecessor. Use a separate database connection and preferably a separately managed database from the primary audit store. This is a concrete atomic-CAS adapter for integration and controlled deployments, not an adversarial rollback-resistant trust domain: an administrator able to replace or restore the anchor database can roll it back too. Production rollback resistance still requires independent control, backup/retention, and ideally a remote service or hardware-backed authority. The adapter does not verify checkpoint or receipt signatures; callers must verify candidate contents before coordinating an append.
+
+
+## External head provider contract and conformance
+
+Every `ExternalAuditHeadCas` provider is required to implement the same observable contract:
+
+- `read(logId)` returns the current immutable head or `null` when the log has no anchored head. An unavailable backend or transport failure must reject; it must never be represented as `null`.
+- `compareAndSwap(logId, expected, replacement)` is an atomic operation. It returns `true` only after the replacement is durably committed, and `false` only when the current head differs from `expected`. Backend failures reject and remain distinguishable from ordinary CAS conflicts.
+- A genesis transition has a null predecessor and `entryCount === 1`. Every later transition preserves `logId`, increments `entryCount` by exactly one, and changes both signed head digests.
+- The replacement's `logId` and the CAS key must match. Malformed heads and invalid transitions are rejected rather than stored.
+- Concurrent writers using the same predecessor must have at most one successful CAS. Replaying a stale predecessor must not overwrite the newer head.
+- Providers must document their durability, consistency, availability, authentication, and rollback-resistance guarantees. Atomic CAS alone does not imply independent administrative control or rollback resistance.
+
+`tests/helpers/external-audit-head-cas-conformance.ts` provides a reusable Vitest behavioral suite. Each concrete provider should run it in its own test suite in addition to provider-specific persistence, failure-injection, and integration tests. The SQLite adapter runs this suite as well as its file-backed reopen and local-journal integration tests. No remote-service provider is claimed by this package.

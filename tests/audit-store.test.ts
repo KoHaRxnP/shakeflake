@@ -63,19 +63,32 @@ describe("SQLite registry audit store", () => {
     });
   });
 
-  it("rolls back both log and head rows when the transaction fails", () => {
-    store = new SqliteRegistryAuditStore(new DatabaseSync(":memory:"));
+  it("rolls back both log and head rows when the second write fails", () => {
+    const db = new DatabaseSync(":memory:");
+    store = new SqliteRegistryAuditStore(db);
     const first = store.append(genesis);
-    const bad = {
+    db.exec(`
+      CREATE TRIGGER fail_head_update
+      BEFORE INSERT ON shakeflake_audit_heads
+      WHEN NEW.revision = 2
+      BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END;
+    `);
+    const candidate = {
       ...genesis,
       expected: { revision: first.revision, entryCount: 1, receiptHeadDigest: first.receiptHeadDigest },
       entryCount: 2,
       checkpointHeadDigest: "c".repeat(64),
       receiptHeadDigest: "d".repeat(64),
-      serializedReceipts: "not-json"
+      serializedLog: "{\\"format\\":\\"test-log-2\\"}",
+      serializedReceipts: JSON.stringify(["receipt-1", "receipt-2"])
     };
-    expect(() => store.append(bad)).toThrow();
-    expect(store.read(genesis.logId)).toMatchObject({ revision: 1, entryCount: 1 });
+    expect(() => store!.append(candidate)).toThrow(/simulated storage failure/);
+    expect(store.read(genesis.logId)).toMatchObject({
+      revision: 1,
+      entryCount: 1,
+      checkpointHeadDigest: genesis.checkpointHeadDigest,
+      receiptHeadDigest: genesis.receiptHeadDigest
+    });
   });
 
   it("fails closed if the local head row is missing", () => {

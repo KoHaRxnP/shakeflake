@@ -142,6 +142,134 @@ export async function verifySqliteBackup(
 }
 
 
+
+
+interface SqliteRestoreJournal {
+  readonly format: "shakeflake-sqlite-restore-journal";
+  readonly version: 1;
+  readonly targetPath: string;
+  readonly stagedPath: string;
+  readonly rollbackPath: string;
+  readonly hadPreviousTarget: boolean;
+  readonly phase: "prepared" | "previous-moved" | "installed";
+  readonly manifest: SqliteBackupManifest;
+}
+
+async function writeRestoreJournal(path: string, journal: SqliteRestoreJournal): Promise<void> {
+  const temporary = path + ".tmp-" + randomUUID();
+  try {
+    await writeFile(temporary, JSON.stringify(journal) + "\\n", { flag: "wx" });
+    await rename(temporary, path);
+  } catch (error) {
+    try { await unlink(temporary); } catch { /* best-effort temporary-file cleanup */ }
+    throw error;
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try { await access(path); return true; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+function isRestoreJournal(value: unknown, targetPath: string): value is SqliteRestoreJournal {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return Object.keys(record).sort().join(",") ===
+      "format,hadPreviousTarget,manifest,phase,rollbackPath,stagedPath,targetPath,version"
+    && record.format === "shakeflake-sqlite-restore-journal"
+    && record.version === 1
+    && record.targetPath === targetPath
+    && typeof record.stagedPath === "string"
+    && resolve(record.stagedPath) !== targetPath
+    && typeof record.rollbackPath === "string"
+    && resolve(record.rollbackPath) !== targetPath
+    && typeof record.hadPreviousTarget === "boolean"
+    && ["prepared", "previous-moved", "installed"].includes(String(record.phase))
+    && isManifest(record.manifest);
+}
+
+async function matchesManifest(path: string, manifest: SqliteBackupManifest): Promise<boolean> {
+  try {
+    if (await hashFile(path) !== manifest.sha256) return false;
+    await assertSqliteIntegrity(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface SqliteBackupRestoreRecoveryResult {
+  readonly status: "nothing-to-recover" | "completed" | "rolled-back" | "manual-intervention";
+  readonly targetPath: string;
+  readonly rollbackPath: string | null;
+  readonly reason: string | null;
+}
+
+/**
+ * Reconcile an interrupted restore using its durable sidecar journal.
+ * Does not delete a retained rollback database.
+ */
+export async function recoverSqliteBackupRestore(
+  targetPath: string
+): Promise<SqliteBackupRestoreRecoveryResult> {
+  assertPath(targetPath, "targetPath");
+  const target = resolve(targetPath);
+  const journalPath = target + ".restore-journal.json";
+  if (!await exists(journalPath)) {
+    return Object.freeze({ status: "nothing-to-recover", targetPath: target, rollbackPath: null, reason: null });
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(journalPath, "utf8"));
+  } catch {
+    return Object.freeze({ status: "manual-intervention", targetPath: target, rollbackPath: null, reason: "Restore journal is unreadable." });
+  }
+  if (!isRestoreJournal(parsed, target)) {
+    return Object.freeze({ status: "manual-intervention", targetPath: target, rollbackPath: null, reason: "Restore journal has an invalid format or target binding." });
+  }
+
+  const journal = parsed;
+  const targetExists = await exists(target);
+  const rollbackExists = await exists(journal.rollbackPath);
+  const stagedExists = await exists(journal.stagedPath);
+
+  if (targetExists && await matchesManifest(target, journal.manifest)) {
+    try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
+    await unlink(journalPath);
+    return Object.freeze({
+      status: "completed",
+      targetPath: target,
+      rollbackPath: journal.hadPreviousTarget && rollbackExists ? journal.rollbackPath : null,
+      reason: null
+    });
+  }
+
+  if (journal.hadPreviousTarget && rollbackExists) {
+    if (targetExists) await unlink(target);
+    await rename(journal.rollbackPath, target);
+    try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
+    await unlink(journalPath);
+    return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
+  }
+
+  if (!journal.hadPreviousTarget && !targetExists) {
+    try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
+    await unlink(journalPath);
+    return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });
+  }
+
+  return Object.freeze({
+    status: "manual-intervention",
+    targetPath: target,
+    rollbackPath: rollbackExists ? journal.rollbackPath : null,
+    reason: "Neither the installed target nor a safe rollback state could be established."
+  });
+}
+
 export interface SqliteBackupRestoreResult {
   readonly restoredPath: string;
   /** Previous database retained here for an operator-controlled rollback. */

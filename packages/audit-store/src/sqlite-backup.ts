@@ -108,44 +108,57 @@ export async function backupSqliteDatabase(
     throw new TypeError("manifestPath must differ from destinationPath.");
   }
 
-  const pagesCopied = await backup(source, destinationPath);
-  if (!Number.isSafeInteger(pagesCopied) || pagesCopied < 0) {
-    throw new Error("SQLite backup returned an invalid page count.");
-  }
-  await assertSqliteIntegrity(destinationPath);
-  await syncFile(destinationPath);
-  const databaseDirectorySync = await syncDirectory(dirname(resolve(destinationPath)));
-  const sha256 = await hashFile(destinationPath);
-  const manifest: SqliteBackupManifest = Object.freeze({
-    format: "shakeflake-sqlite-backup",
-    formatVersion: 1,
-    createdAt: new Date().toISOString(),
-    pagesCopied,
-    sha256
-  });
-
-  const temporaryPath = manifestPath + ".tmp-" + process.pid + "-" + Date.now();
+  const destination = resolve(destinationPath);
+  const manifestDestination = resolve(manifestPath);
+  const databaseTemporaryPath = join(dirname(destination), "." + basename(destination) + ".backup-" + randomUUID() + ".tmp");
+  const manifestTemporaryPath = manifestDestination + ".tmp-" + randomUUID();
+  let pagesCopied: number;
+  let databaseDirectorySync: DirectorySyncStatus = "synced";
   let manifestDirectorySync: DirectorySyncStatus = "synced";
   try {
-    await writeFile(temporaryPath, JSON.stringify(manifest) + "\n", { flag: "wx" });
-    await syncFile(temporaryPath);
-    await rename(temporaryPath, manifestPath);
-    manifestDirectorySync = await syncDirectory(dirname(resolve(manifestPath)));
+    // Keep partially copied bytes away from the published destination. A crash
+    // may leave a uniquely named staging file, but it is not a generation.
+    pagesCopied = await backup(source, databaseTemporaryPath);
+    if (!Number.isSafeInteger(pagesCopied) || pagesCopied < 0) {
+      throw new Error("SQLite backup returned an invalid page count.");
+    }
+    await assertSqliteIntegrity(databaseTemporaryPath);
+    await syncFile(databaseTemporaryPath);
+    const sha256 = await hashFile(databaseTemporaryPath);
+    const backupManifest: SqliteBackupManifest = Object.freeze({
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: new Date().toISOString(),
+      pagesCopied,
+      sha256
+    });
+
+    await rename(databaseTemporaryPath, destination);
+    databaseDirectorySync = await syncDirectory(dirname(destination));
+
+    // Publish metadata only after the complete database is in place. An
+    // interruption between these renames leaves an unmanifested database,
+    // which verification and retention fail closed on.
+    await writeFile(manifestTemporaryPath, JSON.stringify(backupManifest) + "\n", { flag: "wx" });
+    await syncFile(manifestTemporaryPath);
+    await rename(manifestTemporaryPath, manifestDestination);
+    manifestDirectorySync = await syncDirectory(dirname(manifestDestination));
+
+    return Object.freeze({
+      destinationPath,
+      manifestPath,
+      pagesCopied,
+      sha256,
+      integrity: "ok",
+      durability: databaseDirectorySync === "synced" && manifestDirectorySync === "synced"
+        ? "file-and-directory-synced"
+        : "file-synced-directory-sync-unsupported"
+    });
   } catch (error) {
-    try { await unlink(temporaryPath); } catch { /* best-effort temporary-file cleanup */ }
+    try { await unlink(databaseTemporaryPath); } catch { /* best-effort staging cleanup */ }
+    try { await unlink(manifestTemporaryPath); } catch { /* best-effort staging cleanup */ }
     throw error;
   }
-
-  return Object.freeze({
-    destinationPath,
-    manifestPath,
-    pagesCopied,
-    sha256,
-    integrity: "ok",
-    durability: databaseDirectorySync === "synced" && manifestDirectorySync === "synced"
-      ? "file-and-directory-synced"
-      : "file-synced-directory-sync-unsupported"
-  });
 }
 
 /**

@@ -1,10 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, HttpExternalAuditHeadCas, SqliteHttpAuditHeadService } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, HttpExternalAuditHeadCas, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -317,6 +317,14 @@ describe("SqliteHttpAuditHeadService", () => {
       const result = await backupSqliteDatabase(sourceDb, backupPath);
       expect(result.integrity).toBe("ok");
       expect(result.pagesCopied).toBeGreaterThan(0);
+      expect(result.sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(result.manifestPath).toBe(backupPath + ".manifest.json");
+      expect(await verifySqliteBackup(backupPath)).toMatchObject({
+        format: "shakeflake-sqlite-backup",
+        formatVersion: 1,
+        pagesCopied: result.pagesCopied,
+        sha256: result.sha256
+      });
 
       const restoredDb = new DatabaseSync(backupPath);
       try {
@@ -337,6 +345,23 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it("rejects a SQLite backup whose bytes no longer match its manifest", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-http-backup-tamper-"));
+    const sourcePath = join(directory, "source.sqlite");
+    const backupPath = join(directory, "backup.sqlite");
+    const sourceDb = new DatabaseSync(sourcePath);
+    try {
+      new SqliteHttpAuditHeadService(sourceDb, {
+        authorize: () => ({ status: "authorized", principalId: "backup-test" })
+      });
+      await backupSqliteDatabase(sourceDb, backupPath);
+      appendFileSync(backupPath, Buffer.from("modified"));
+      await expect(verifySqliteBackup(backupPath)).rejects.toThrow("SHA-256 digest does not match");
+    } finally {
+      sourceDb.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
   it("reports SQLite integrity and required schema health", () => {
     const { db, service } = setup();
     expect(service.healthCheck()).toEqual({ status: "healthy", integrity: "ok", schema: "ok" });

@@ -6,6 +6,9 @@ import {
   type SqliteBackupRestoreResult,
   type SqliteBackupRestoreState
 } from "./sqlite-backup.js";
+import { mkdir } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 import {
   listSqliteBackupGenerations,
   type SqliteBackupGenerationInspection
@@ -68,17 +71,21 @@ export class SqliteRecoveryManager {
     if (typeof targetPath !== "string" || !targetPath.trim()) {
       throw new TypeError("targetPath must be a non-empty path.");
     }
-    const generations = await listSqliteBackupGenerations(this.#directoryPath, { prefix: this.#prefix });
-    const generation = generations.find(candidate => candidate.generationId === generationId);
-    if (!generation) throw new Error("The requested backup generation does not exist in this manager scope.");
-    if (generation.status !== "verified") {
-      throw new Error("The requested backup generation is not verified and cannot be restored.");
-    }
-    return restoreSqliteBackup(
-      generation.destinationPath,
-      targetPath,
-      generation.manifestPath
-    );
+    await mkdir(this.#directoryPath, { recursive: true });
+    const rotationLock = join(resolve(this.#directoryPath), "." + this.#prefix + ".rotation.lock");
+    return withSqliteFilesystemLock(rotationLock, async () => {
+      const generations = await listSqliteBackupGenerations(this.#directoryPath, { prefix: this.#prefix });
+      const generation = generations.find(candidate => candidate.generationId === generationId);
+      if (!generation) throw new Error("The requested backup generation does not exist in this manager scope.");
+      if (generation.status !== "verified") {
+        throw new Error("The requested backup generation is not verified and cannot be restored.");
+      }
+      return restoreSqliteBackup(
+        generation.destinationPath,
+        targetPath,
+        generation.manifestPath
+      );
+    });
   }
 
   /** Explicitly reconcile a target's interrupted restore; inspect() never does this. */

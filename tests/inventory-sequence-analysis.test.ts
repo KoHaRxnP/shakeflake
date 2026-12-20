@@ -829,7 +829,7 @@ describe("inventory sequence analysis", () => {
   it("verifies checkpoint chains through a separate authority registry and enforces signer purpose and trust", async () => {
     const {
       createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
-      verifyVerificationKeyRegistryCheckpointChainWithRegistry
+      verifyVerificationKeyRegistryCheckpointChainWithRegistry, rotateVerificationKey
     } = await import("../packages/analyzer/src/key-registry.js");
     const authorityA = await crypto.subtle.generateKey(
       { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
@@ -847,8 +847,6 @@ describe("inventory sequence analysis", () => {
     const genesis = await createVerificationKeyRegistryCheckpoint(
       subject, authorityA.privateKey, "authority-a", { createdAt: "2026-12-20T08:00:00.000Z" }
     );
-    const genesisDigest = (await import("../packages/analyzer/src/key-registry.js"))
-      .serializeVerificationKeyRegistryCheckpoint(genesis);
     const { verifyVerificationKeyRegistryCheckpoint } = await import("../packages/analyzer/src/key-registry.js");
     const firstVerified = await verifyVerificationKeyRegistryCheckpoint(genesis, subject, authorityA.publicKey);
     if (firstVerified.status !== "valid") throw new Error("Expected valid genesis checkpoint.");
@@ -894,7 +892,25 @@ describe("inventory sequence analysis", () => {
       createVerificationKeyRegistry([{ keyId: "authority-a", publicKey: authorityA.publicKey, purposes: ["registry-checkpoint-signing"], trust: "trusted", validUntil: "2026-12-20T07:00:00.000Z" }]),
       { evaluatedAt: "2026-12-20T10:00:00.000Z" }
     )).status).toBe("outside-validity");
-    expect(genesisDigest).toContain("shakeflake-verification-key-registry-checkpoint");
+    const nextAuthorityKeys = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const rotatedAuthorities = rotateVerificationKey(
+      authorities, "authority-a",
+      { keyId: "authority-a2", publicKey: nextAuthorityKeys.publicKey,
+        purposes: ["registry-checkpoint-signing"], trust: "trusted" },
+      { rotatedAt: "2026-12-20T08:30:00.000Z", reason: "Scheduled authority rotation" }
+    );
+    expect((await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis, second], nextSubject, rotatedAuthorities,
+      { evaluatedAt: "2026-12-20T10:00:00.000Z" }
+    )).status).toBe("revoked-key");
+    const historical = await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis, second], nextSubject, rotatedAuthorities,
+      { revocationMode: "effective-time", requireTrusted: true },
+      { evaluateSignerAtCheckpointTime: true }
+    );
+    expect(historical).toMatchObject({ status: "valid", verifiedCheckpointCount: 2 });
   });
 
 });

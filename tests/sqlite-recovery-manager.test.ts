@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";\nimport { DatabaseSync } from "node:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -72,5 +72,46 @@ describe("SQLite recovery manager diagnostics", () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const manager = new SqliteRecoveryManager(directory);
     await expect(manager.inspect(" ")).rejects.toThrow(/targetPath/);
+  });
+
+  it("lists retained rollback databases and reports SQLite integrity without modifying them", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const backupDirectory = join(directory, "backups");
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('backup');");
+    const generation = await createSqliteBackupGeneration(source, backupDirectory, { prefix: "test" });
+    const targetPath = join(directory, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+
+    const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "test" });
+    const restored = await manager.restoreGeneration(generation.generationId, targetPath);
+    source.close();
+
+    expect(restored.rollbackPath).not.toBeNull();
+    const fs = await import("node:fs/promises");
+    const before = await fs.readFile(restored.rollbackPath!);
+    const snapshot = await manager.inspect(targetPath);
+    expect(snapshot.rollbackFiles).toHaveLength(1);
+    expect(snapshot.rollbackFiles?.[0]).toMatchObject({
+      path: restored.rollbackPath, status: "valid", sizeBytes: before.byteLength
+    });
+    expect(snapshot.rollbackFiles?.[0]?.sha256).toMatch(/^[a-f0-9]{64}$/);
+    const after = await fs.readFile(restored.rollbackPath!);
+    expect(after.equals(before)).toBe(true);
+  });
+
+  it("reports corrupt rollback candidates without deleting them", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const targetPath = join(directory, "target.sqlite");
+    const corruptPath = targetPath + ".rollback-00000000-0000-4000-8000-000000000000.sqlite";
+    const fs = await import("node:fs/promises");
+    await fs.writeFile(corruptPath, "not sqlite");
+    const manager = new SqliteRecoveryManager(directory);
+    const snapshot = await manager.inspect(targetPath);
+    expect(snapshot.rollbackFiles).toHaveLength(1);
+    expect(snapshot.rollbackFiles?.[0]?.status).toBe("invalid");
+    expect(await fs.readFile(corruptPath, "utf8")).toBe("not sqlite");
   });
 });

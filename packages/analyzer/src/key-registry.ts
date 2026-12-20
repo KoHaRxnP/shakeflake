@@ -1461,6 +1461,7 @@ export async function verifyRegistryAuditHeadReceiptChain(
   });
   let previousDigest: string | null = null;
   let previousEntryCount = 0;
+  let previousHeadCheckpointDigest: string | null = null;
   let previousCreatedAt = Number.NEGATIVE_INFINITY;
   let logId: string | null = options.expectedLogId ?? null;
   let headReceiptDigest: string | null = null;
@@ -1478,6 +1479,7 @@ export async function verifyRegistryAuditHeadReceiptChain(
     if (logId === null) logId = receipt.logId;
     if (receipt.logId !== logId || receipt.previousReceiptDigest !== previousDigest ||
         (index === 0 ? receipt.entryCount < 1 : receipt.entryCount !== previousEntryCount + 1) ||
+        (index > 0 && receipt.headCheckpointDigest === previousHeadCheckpointDigest) ||
         Date.parse(receipt.createdAt) < previousCreatedAt) {
       return fail("chain-mismatch", `Audit-head receipt ${index} breaks log identity, sequence, predecessor, or chronology.`);
     }
@@ -1499,6 +1501,7 @@ export async function verifyRegistryAuditHeadReceiptChain(
     seen.add(digest);
     previousDigest = digest;
     previousEntryCount = receipt.entryCount;
+    previousHeadCheckpointDigest = receipt.headCheckpointDigest;
     previousCreatedAt = Date.parse(receipt.createdAt);
     headReceiptDigest = digest;
   }

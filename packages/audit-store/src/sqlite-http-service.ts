@@ -225,7 +225,7 @@ export class SqliteHttpAuditHeadService {
 
   /** Run a bounded SQLite integrity and schema check without exposing database errors. */
   healthCheck(): SqliteHttpAuditHeadServiceHealth {
-    let integrity: string;
+    let integrity: "ok" | "failed" | "unavailable";
     try {
       const rows = this.#db.prepare("PRAGMA quick_check(1)").all() as Array<{ readonly quick_check?: unknown }>;
       integrity = rows.length === 1 && rows[0]?.quick_check === "ok" ? "ok" : "failed";

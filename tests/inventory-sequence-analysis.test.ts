@@ -822,7 +822,7 @@ describe("inventory sequence analysis", () => {
     const altered = { ...second, createdAt: "2026-12-20T08:00:00.000Z" };
     expect((await verifyVerificationKeyRegistryCheckpointChain(
       [first, altered], updated, authority.publicKey
-    )).status).toBe("chain-mismatch");
+    )).status).toBe("invalid-signature");
   });
 
 

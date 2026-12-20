@@ -318,7 +318,6 @@ export async function recoverSqliteBackupRestore(
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
     await syncDirectory(dirname(target));
-    await syncDirectory(dirname(target));
     await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({
       status: "completed",

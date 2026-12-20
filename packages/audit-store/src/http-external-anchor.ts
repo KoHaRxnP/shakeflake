@@ -26,13 +26,17 @@ function validateLogId(logId: string): void {
   }
 }
 
-function validateHead(head: ExternalAuditHead, logId: string): void {
-  if (!head || typeof head !== "object" || head.logId !== logId ||
-      !Number.isSafeInteger(head.entryCount) || head.entryCount < 1 ||
-      typeof head.checkpointHeadDigest !== "string" ||
-      !/^[a-f0-9]{64}$/.test(head.checkpointHeadDigest) ||
-      typeof head.receiptHeadDigest !== "string" ||
-      !/^[a-f0-9]{64}$/.test(head.receiptHeadDigest)) {
+function validateHead(head: unknown, logId: string): asserts head is ExternalAuditHead {
+  if (!head || typeof head !== "object") {
+    throw new TypeError("External audit head response is malformed.");
+  }
+  const value = head as Partial<ExternalAuditHead>;
+  if (value.logId !== logId ||
+      !Number.isSafeInteger(value.entryCount) || (value.entryCount ?? 0) < 1 ||
+      typeof value.checkpointHeadDigest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.checkpointHeadDigest) ||
+      typeof value.receiptHeadDigest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.receiptHeadDigest)) {
     throw new TypeError("External audit head response is malformed.");
   }
 }
@@ -147,7 +151,7 @@ export class HttpExternalAuditHeadCas implements ExternalAuditHeadCas, ExternalA
     const head = payload && typeof payload === "object" && "head" in payload
       ? (payload as { head: ExternalAuditHead }).head
       : undefined;
-    validateHead(head as ExternalAuditHead, logId);
+    validateHead(head, logId);
     return Object.freeze({ ...head });
   }
 

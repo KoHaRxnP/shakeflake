@@ -1027,6 +1027,9 @@ describe("inventory sequence analysis", () => {
       appendVerificationKeyRegistryAuditLogWithRegistryCAS,
       RegistryAuditHeadConflictError,
       verifyVerificationKeyRegistryAuditLogWithRegistry,
+      createRegistryAuditHeadReceipt, verifyRegistryAuditHeadReceiptChain,
+      verifyRegistryAuditHeadReceiptsAgainstLog, serializeRegistryAuditHeadReceipt,
+      deserializeRegistryAuditHeadReceipt,
       serializeVerificationKeyRegistryAuditLog, deserializeVerificationKeyRegistryAuditLog,
       rotateVerificationKey
     } = await import("../packages/analyzer/src/key-registry.js");
@@ -1099,6 +1102,47 @@ describe("inventory sequence analysis", () => {
       restored, rotatedAuthority, { revocationMode: "effective-time" },
       { evaluateSignerAtCheckpointTime: true }
     )).toMatchObject({ status: "valid", entryCount: 3, verifiedEntryCount: 3 });
+
+    const receipt0 = await createRegistryAuditHeadReceipt(
+      await appendVerificationKeyRegistryAuditLogWithRegistryCAS(
+        await createVerificationKeyRegistryAuditLogWithRegistry(cp0, subject0, authority),
+        (await verifyVerificationKeyRegistryAuditLogWithRegistry(
+          await createVerificationKeyRegistryAuditLogWithRegistry(cp0, subject0, authority), authority
+        )).headCheckpointDigest!,
+        1, cp1, subject1, authority
+      ),
+      authority, "audit-B", authorityB.privateKey,
+      { logId: "shakeflake-test-log", createdAt: "2026-12-20T08:30:00.000Z" }
+    );
+    const receipt1 = await createRegistryAuditHeadReceipt(
+      restored, rotatedAuthority, "audit-A2", authorityA2.privateKey,
+      {
+        logId: "shakeflake-test-log", createdAt: "2026-12-20T10:30:00.000Z",
+        previousReceiptDigest: (await verifyRegistryAuditHeadReceiptChain(
+          [receipt0], authority
+        )).headReceiptDigest
+      }
+    );
+    const receiptChain = [receipt0, receipt1];
+    const receiptDigest = (await verifyRegistryAuditHeadReceiptChain(
+      receiptChain, rotatedAuthority,
+      { revocationMode: "effective-time" }
+    )).headReceiptDigest!;
+    expect(await verifyRegistryAuditHeadReceiptsAgainstLog(
+      receiptChain, restored, rotatedAuthority,
+      { revocationMode: "effective-time" },
+      { expectedHeadReceiptDigest: receiptDigest, expectedLogId: "shakeflake-test-log" }
+    )).toMatchObject({ status: "valid", receiptCount: 2, verifiedReceiptCount: 2 });
+    const encodedReceipt = serializeRegistryAuditHeadReceipt(receipt1);
+    expect(deserializeRegistryAuditHeadReceipt(encodedReceipt)).toEqual(receipt1);
+    expect((await verifyRegistryAuditHeadReceiptChain(
+      receiptChain, rotatedAuthority, { revocationMode: "effective-time" },
+      { expectedHeadReceiptDigest: "sha256:" + "0".repeat(64) }
+    )).status).toBe("head-mismatch");
+    const alteredReceipt = { ...receipt1, entryCount: 2 };
+    expect((await verifyRegistryAuditHeadReceiptChain(
+      [receipt0, alteredReceipt], rotatedAuthority, { revocationMode: "effective-time" }
+    )).status).toBe("chain-mismatch");
   });
 
 });

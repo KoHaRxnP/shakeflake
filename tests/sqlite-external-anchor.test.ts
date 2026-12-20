@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runExternalAuditHeadCasConformance } from "./helpers/external-audit-head-cas-conformance.js";
 import {
   SqliteExternalAuditAppendJournal, SqliteExternalAuditHeadCas,
   SqliteRegistryAuditStore, commitExternalAnchoredAppend,
@@ -122,4 +123,13 @@ describe("SQLite external anchor CAS integration", () => {
     await expect(loadAuditStateWithExternalAnchor(store, next.state.logId, anchor))
       .rejects.toThrow(/does not match/);
   });
+});
+
+
+runExternalAuditHeadCasConformance("SqliteExternalAuditHeadCas", () => {
+  const db = new DatabaseSync(":memory:");
+  return {
+    anchor: new SqliteExternalAuditHeadCas(db),
+    close: () => db.close()
+  };
 });

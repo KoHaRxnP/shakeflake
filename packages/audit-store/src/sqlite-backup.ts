@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, copyFile, lstat, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, lstat, link, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -204,12 +204,23 @@ interface SqliteRestoreJournal {
   readonly manifest: SqliteBackupManifest;
 }
 
-async function writeRestoreJournal(path: string, journal: SqliteRestoreJournal): Promise<DirectorySyncStatus> {
+async function writeRestoreJournal(
+  path: string,
+  journal: SqliteRestoreJournal,
+  options: { readonly createOnly?: boolean } = {}
+): Promise<DirectorySyncStatus> {
   const temporary = path + ".tmp-" + randomUUID();
   try {
-    await writeFile(temporary, JSON.stringify(journal) + "\n", { flag: "wx" });
+    await writeFile(temporary, JSON.stringify(journal) + "\\n", { flag: "wx" });
     await syncFile(temporary);
-    await rename(temporary, path);
+    if (options.createOnly) {
+      // link() publishes the fully synced file atomically without replacing an
+      // existing journal. This closes the exists-then-rename overwrite race.
+      await link(temporary, path);
+      await unlink(temporary);
+    } else {
+      await rename(temporary, path);
+    }
     return await syncDirectory(dirname(resolve(path)));
   } catch (error) {
     try { await unlink(temporary); } catch { /* best-effort temporary-file cleanup */ }
@@ -583,7 +594,7 @@ async function restoreSqliteBackupUnlocked(
       phase: "prepared",
       manifest
     });
-    await writeRestoreJournal(journalPath, journal);
+    await writeRestoreJournal(journalPath, journal, { createOnly: true });
     journalWritten = true;
 
     if (hadPreviousTarget) {

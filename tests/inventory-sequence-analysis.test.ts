@@ -901,16 +901,20 @@ describe("inventory sequence analysis", () => {
         purposes: ["registry-checkpoint-signing"], trust: "trusted" },
       { rotatedAt: "2026-12-20T08:30:00.000Z", reason: "Scheduled authority rotation" }
     );
+    const third = await createVerificationKeyRegistryCheckpoint(
+      nextSubject, nextAuthorityKeys.privateKey, "authority-a2",
+      { createdAt: "2026-12-20T10:00:00.000Z", previousCheckpointDigest: secondResult.checkpointDigest }
+    );
     expect((await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
-      [genesis, second], nextSubject, rotatedAuthorities,
-      { evaluatedAt: "2026-12-20T10:00:00.000Z" }
+      [genesis, second, third], nextSubject, rotatedAuthorities,
+      { evaluatedAt: "2026-12-20T11:00:00.000Z" }
     )).status).toBe("revoked-key");
     const historical = await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
-      [genesis, second], nextSubject, rotatedAuthorities,
+      [genesis, second, third], nextSubject, rotatedAuthorities,
       { revocationMode: "effective-time", requireTrusted: true },
       { evaluateSignerAtCheckpointTime: true }
     );
-    expect(historical).toMatchObject({ status: "valid", verifiedCheckpointCount: 2 });
+    expect(historical).toMatchObject({ status: "valid", verifiedCheckpointCount: 3 });
   });
 
 });

@@ -476,12 +476,9 @@ describe("SqliteHttpAuditHeadService", () => {
       prior.prepare("INSERT INTO original VALUES (?)").run("retained");
       prior.close();
       renameSync(join(directory, "rollback.sqlite"), rollbackPath);
-      // Simulate stagedPath already atomically renamed into targetPath while
-      // the durable journal still says previous-moved.
-      const installed = new DatabaseSync(targetPath);
-      installed.exec("CREATE TABLE replacement (value TEXT NOT NULL)");
-      installed.prepare("INSERT INTO replacement VALUES (?)").run("installed");
-      installed.close();
+      // Simulate the exact verified backup already atomically renamed into
+      // targetPath while the durable journal still says previous-moved.
+      renameSync(backupPath, targetPath);
       writeFileSync(journalPath, JSON.stringify({
         format: "shakeflake-sqlite-restore-journal",
         version: 1,

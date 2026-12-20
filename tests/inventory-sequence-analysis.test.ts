@@ -825,4 +825,76 @@ describe("inventory sequence analysis", () => {
     )).status).toBe("chain-mismatch");
   });
 
+
+  it("verifies checkpoint chains through a separate authority registry and enforces signer purpose and trust", async () => {
+    const {
+      createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
+      verifyVerificationKeyRegistryCheckpointChainWithRegistry
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const authorityA = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const authorityB = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const subjectKey = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const subject = createVerificationKeyRegistry([{
+      keyId: "authority-chain-subject", publicKey: subjectKey.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }]);
+    const genesis = await createVerificationKeyRegistryCheckpoint(
+      subject, authorityA.privateKey, "authority-a", { createdAt: "2026-12-20T08:00:00.000Z" }
+    );
+    const genesisDigest = (await import("../packages/analyzer/src/key-registry.js"))
+      .serializeVerificationKeyRegistryCheckpoint(genesis);
+    const { verifyVerificationKeyRegistryCheckpoint } = await import("../packages/analyzer/src/key-registry.js");
+    const firstVerified = await verifyVerificationKeyRegistryCheckpoint(genesis, subject, authorityA.publicKey);
+    if (firstVerified.status !== "valid") throw new Error("Expected valid genesis checkpoint.");
+    const nextSubject = createVerificationKeyRegistry([{
+      keyId: "authority-chain-subject", publicKey: subjectKey.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }]);
+    const second = await createVerificationKeyRegistryCheckpoint(
+      nextSubject, authorityB.privateKey, "authority-b",
+      { createdAt: "2026-12-20T09:00:00.000Z", previousCheckpointDigest: firstVerified.checkpointDigest }
+    );
+    const authorities = createVerificationKeyRegistry([
+      { keyId: "authority-a", publicKey: authorityA.publicKey, purposes: ["registry-checkpoint-signing"], trust: "trusted" },
+      { keyId: "authority-b", publicKey: authorityB.publicKey, purposes: ["registry-checkpoint-signing"], trust: "trusted" }
+    ]);
+    const valid = await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis, second], nextSubject, authorities,
+      { evaluatedAt: "2026-12-20T10:00:00.000Z" }
+    );
+    expect(valid).toMatchObject({ status: "valid", checkpointCount: 2, verifiedCheckpointCount: 2 });
+    expect((await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis, second], nextSubject,
+      createVerificationKeyRegistry([{ keyId: "other", publicKey: authorityA.publicKey, purposes: ["registry-checkpoint-signing"], trust: "trusted" }])
+    )).status).toBe("unknown-key");
+    expect((await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis], subject,
+      createVerificationKeyRegistry([{ keyId: "authority-a", publicKey: authorityA.publicKey, purposes: ["verification-report-signing"], trust: "trusted" }])
+    )).status).toBe("wrong-purpose");
+    expect((await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis], subject,
+      createVerificationKeyRegistry([{ keyId: "authority-a", publicKey: authorityA.publicKey, purposes: ["registry-checkpoint-signing"], trust: "untrusted" }])
+    )).status).toBe("untrusted-key");
+    expect((await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis], subject,
+      createVerificationKeyRegistry([{ keyId: "authority-a", publicKey: authorityA.publicKey, purposes: ["registry-checkpoint-signing"], trust: "unknown" }])
+    )).status).toBe("trust-unknown");
+    expect((await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis], subject,
+      createVerificationKeyRegistry([{ keyId: "authority-a", publicKey: authorityA.publicKey, purposes: ["registry-checkpoint-signing"], trust: "revoked", revokedAt: "2026-12-20T07:00:00.000Z" }])
+    )).status).toBe("revoked-key");
+    expect((await verifyVerificationKeyRegistryCheckpointChainWithRegistry(
+      [genesis], subject,
+      createVerificationKeyRegistry([{ keyId: "authority-a", publicKey: authorityA.publicKey, purposes: ["registry-checkpoint-signing"], trust: "trusted", validUntil: "2026-12-20T07:00:00.000Z" }]),
+      { evaluatedAt: "2026-12-20T10:00:00.000Z" }
+    )).status).toBe("outside-validity");
+    expect(genesisDigest).toContain("shakeflake-verification-key-registry-checkpoint");
+  });
+
 });

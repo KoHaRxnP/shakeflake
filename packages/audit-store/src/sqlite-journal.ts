@@ -70,6 +70,30 @@ function validateCandidate(candidate: PendingExternalAuditAppend): void {
   }
 }
 
+function serializeCandidate(candidate: PendingExternalAuditAppend): string {
+  const head = (value: ExternalAuditHead | null) => value === null ? null : {
+    logId: value.logId,
+    entryCount: value.entryCount,
+    checkpointHeadDigest: value.checkpointHeadDigest,
+    receiptHeadDigest: value.receiptHeadDigest
+  };
+  return JSON.stringify({
+    operationId: candidate.operationId,
+    expected: head(candidate.expected),
+    replacement: head(candidate.replacement),
+    state: {
+      logId: candidate.state.logId,
+      revision: candidate.state.revision,
+      entryCount: candidate.state.entryCount,
+      checkpointHeadDigest: candidate.state.checkpointHeadDigest,
+      receiptHeadDigest: candidate.state.receiptHeadDigest,
+      serializedLog: candidate.state.serializedLog,
+      serializedReceipts: candidate.state.serializedReceipts,
+      updatedAt: candidate.state.updatedAt
+    }
+  });
+}
+
 function freezeCandidate(candidate: PendingExternalAuditAppend): PendingExternalAuditAppend {
   return Object.freeze({
     operationId: candidate.operationId,
@@ -106,7 +130,7 @@ export class SqliteExternalAuditAppendJournal implements ExternalAuditAppendJour
 
   async stage(candidate: PendingExternalAuditAppend): Promise<void> {
     validateCandidate(candidate);
-    const serialized = JSON.stringify(candidate);
+    const serialized = serializeCandidate(candidate);
     const candidateDigest = digest(serialized);
     this.#db.exec("BEGIN IMMEDIATE");
     try {

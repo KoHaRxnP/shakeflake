@@ -191,7 +191,7 @@ function isRestoreJournal(value: unknown, targetPath: string): value is SqliteRe
       const rollbackMatch = rollback.match(/^(.+)\\.rollback-([a-f0-9-]{36})\\.sqlite$/);
       return stagedMatch !== null
         && rollbackMatch !== null
-        && stagedMatch[1] === dirname(targetPath) + "/." + basename(targetPath)
+        && stagedMatch[1] === join(dirname(targetPath), "." + basename(targetPath))
         && rollbackMatch[1] === targetPath
         && stagedMatch[2] === rollbackMatch[2];
     })()

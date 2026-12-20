@@ -4,7 +4,9 @@ import {
   restoreSqliteBackup,
   type SqliteBackupRestoreRecoveryResult,
   type SqliteBackupRestoreResult,
-  type SqliteBackupRestoreState
+  type SqliteBackupRestoreState,
+  listSqliteRollbackFiles,
+  type SqliteRollbackFileInspection
 } from "./sqlite-backup.js";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -28,6 +30,8 @@ export interface SqliteRecoverySnapshot {
   readonly inspectedAt: string;
   readonly generations: readonly SqliteBackupGenerationInspection[];
   readonly restore: SqliteBackupRestoreState | null;
+  /** Read-only SQLite integrity inventory for retained rollback databases. */
+  readonly rollbackFiles: readonly SqliteRollbackFileInspection[] | null;
   /** Point-in-time lock metadata; valid does not imply stale or active. */
   readonly locks: Readonly<{
     readonly rotation: SqliteFilesystemLockInspection;
@@ -62,7 +66,7 @@ export class SqliteRecoveryManager {
     }
     const rotationLockPath = join(resolve(this.#directoryPath), "." + this.#prefix + ".rotation.lock");
     const targetLockPath = targetPath === undefined ? null : resolve(targetPath) + ".shakeflake-operation.lock";
-    const [generations, restore, rotationLock, targetLock] = await Promise.all([
+    const [generations, restore, rollbackFiles, rotationLock, targetLock] = await Promise.all([
       listSqliteBackupGenerations(this.#directoryPath, { prefix: this.#prefix }),
       targetPath === undefined ? Promise.resolve(null) : inspectSqliteBackupRestoreState(targetPath),
       inspectSqliteFilesystemLock(rotationLockPath),

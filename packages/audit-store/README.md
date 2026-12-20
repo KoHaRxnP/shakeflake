@@ -104,3 +104,6 @@ When `inspect(targetPath)` receives a target, its `rollbackFiles` field lists ma
 ### Explicit rollback
 
 `rollback(targetPath, rollbackPath)` restores one exact target-bound rollback filename; it never chooses a candidate from the inventory. The source must be a UUID-named rollback file beside the target and must pass SQLite `quick_check(1)`. The operation computes a temporary digest manifest and delegates installation to the existing staged restore journal under the target operation lock. The selected source file is retained. If a current target exists, it is preserved as a new rollback file. The normal restore journal recovery procedure applies if the process is interrupted. This proves structural integrity and byte consistency for this operation, not historical authenticity or semantic correctness.
+
+
+Rollback candidates are checked with `lstat` at operation time and must be regular files; a symlink with a matching filename is rejected. This narrows filesystem-object substitution but does not prevent a non-cooperating process from modifying a regular file concurrently; deployments must keep rollback storage quiescent during operations.

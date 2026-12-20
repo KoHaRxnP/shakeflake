@@ -145,7 +145,7 @@ export async function withSqliteFilesystemLock<T>(
   try {
     const handle = await open(ownerPath, "wx");
     try {
-      await handle.writeFile(JSON.stringify(owner) + "\\n", "utf8");
+      await handle.writeFile(JSON.stringify(owner) + "\n", "utf8");
       await handle.sync();
     } finally {
       await handle.close();

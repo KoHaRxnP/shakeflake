@@ -448,6 +448,51 @@ describe("SqliteHttpAuditHeadService", () => {
       restoredOriginal.close();
       expect(existsSync(rollbackPath)).toBe(false);
       expect(existsSync(journalPath)).toBe(false);
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "nothing-to-recover"
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("does not replace the target when a retained rollback candidate is not a valid SQLite database", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-invalid-rollback-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const journalPath = targetPath + ".restore-journal.json";
+    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      await backupSqliteDatabase(source, backupPath);
+      const manifest = await verifySqliteBackup(backupPath);
+      writeFileSync(targetPath, "candidate-target-must-remain");
+      writeFileSync(rollbackPath, "not a SQLite database");
+      writeFileSync(stagedPath, "incomplete staged candidate");
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "previous-moved",
+        manifest
+      }));
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "manual-intervention",
+        rollbackPath,
+        reason: expect.stringContaining("failed SQLite integrity")
+      });
+      expect(readFileSync(targetPath, "utf8")).toBe("candidate-target-must-remain");
+      expect(readFileSync(rollbackPath, "utf8")).toBe("not a SQLite database");
+      expect(existsSync(journalPath)).toBe(true);
+      expect(existsSync(stagedPath)).toBe(true);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

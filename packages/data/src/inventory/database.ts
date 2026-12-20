@@ -112,13 +112,16 @@ export function createInventoryDatabase(input: InventoryDatabaseInput): Inventor
     }
     const source = knownSources.get(snapshot.sourceId)!;
     if (snapshot.sourceUrl !== source.url) throw new Error(`Source snapshot URL conflicts with source registry: ${snapshot.sourceId}`);
-    if (!/^[0-9a-f]{64}$/.test(snapshot.actualSha256) ||
-        (snapshot.expectedSha256 !== null && !/^[0-9a-f]{64}$/.test(snapshot.expectedSha256)) ||
-        !Number.isSafeInteger(snapshot.byteLength) || snapshot.byteLength < 0 ||
-        !isIsoDateTime(snapshot.retrievedAt) ||
-        !(snapshot.mediaType === null || typeof snapshot.mediaType === "string") ||
-        !["not-checked", "matched", "mismatched"].includes(snapshot.integrityStatus)) {
-      throw new TypeError(`Invalid source snapshot evidence: ${snapshot.sourceId}`);
+    const invalidFields = [
+      ...(!/^[0-9a-f]{64}$/.test(snapshot.actualSha256) ? ["actualSha256"] : []),
+      ...(snapshot.expectedSha256 !== null && !/^[0-9a-f]{64}$/.test(snapshot.expectedSha256) ? ["expectedSha256"] : []),
+      ...(!Number.isSafeInteger(snapshot.byteLength) || snapshot.byteLength < 0 ? ["byteLength"] : []),
+      ...(!isIsoDateTime(snapshot.retrievedAt) ? ["retrievedAt"] : []),
+      ...(!(snapshot.mediaType === null || typeof snapshot.mediaType === "string") ? ["mediaType"] : []),
+      ...(!["not-checked", "matched", "mismatched"].includes(snapshot.integrityStatus) ? ["integrityStatus"] : [])
+    ];
+    if (invalidFields.length) {
+      throw new TypeError(`Invalid source snapshot evidence: ${snapshot.sourceId} (${invalidFields.join(", ")}).`);
     }
     const expectedStatus = snapshot.expectedSha256 === null ? "not-checked"
       : snapshot.actualSha256 === snapshot.expectedSha256 ? "matched" : "mismatched";

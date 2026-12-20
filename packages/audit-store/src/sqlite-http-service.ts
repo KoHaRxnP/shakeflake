@@ -17,6 +17,8 @@ export interface SqliteHttpAuditHeadServiceOptions {
     action: AuditHeadAction
   ) => AuditHeadAuthorization | Promise<AuditHeadAuthorization>;
   readonly maxBodyBytes?: number;
+  /** SQLite lock wait per connection; defaults to 5 seconds. */
+  readonly busyTimeoutMs?: number;
   readonly now?: () => Date;
 }
 
@@ -117,11 +119,16 @@ export class SqliteHttpAuditHeadService {
     this.#authorize = options.authorize;
     this.#maxBodyBytes = options.maxBodyBytes ?? 16 * 1024;
     this.#now = options.now ?? (() => new Date());
+    const busyTimeoutMs = options.busyTimeoutMs ?? 5_000;
+    if (!Number.isSafeInteger(busyTimeoutMs) || busyTimeoutMs < 0 || busyTimeoutMs > 60_000) {
+      throw new TypeError("busyTimeoutMs must be an integer between 0 and 60000.");
+    }
     if (!Number.isSafeInteger(this.#maxBodyBytes) || this.#maxBodyBytes < 1) {
       throw new TypeError("maxBodyBytes must be a positive safe integer.");
     }
     // Require SQLite to request a full sync before acknowledging committed writes.
     db.exec("PRAGMA synchronous = FULL;");
+    db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
     db.exec(`
       CREATE TABLE IF NOT EXISTS shakeflake_http_audit_heads (
         log_id TEXT PRIMARY KEY,

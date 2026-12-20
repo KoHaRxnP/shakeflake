@@ -44,8 +44,17 @@ export async function createSqliteBackupGeneration(
   const destinationPath = join(directoryPath, generationId + ".sqlite");
   const manifestPath = destinationPath + ".manifest.json";
 
-  const backupResult = await backupSqliteDatabase(source, destinationPath, manifestPath);
-  await verifySqliteBackup(destinationPath, manifestPath);
+  let backupResult: SqliteBackupResult;
+  try {
+    backupResult = await backupSqliteDatabase(source, destinationPath, manifestPath);
+    await verifySqliteBackup(destinationPath, manifestPath);
+  } catch (error) {
+    // A failed creation must not leave a candidate that looks like a generation.
+    // Existing verified generations are untouched because pruning starts later.
+    try { await unlink(manifestPath); } catch { /* best-effort cleanup */ }
+    try { await unlink(destinationPath); } catch { /* best-effort cleanup */ }
+    throw error;
+  }
 
   const removedGenerations: string[] = [];
   if (retain !== undefined) {

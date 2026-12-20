@@ -142,3 +142,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | SQLite recovery manager | Initial implementation | `SqliteRecoveryManager.inspect()` combines verified/invalid generation inventory with read-only restore-journal inspection; inspection never performs recovery. `restoreGeneration(id, target)` requires an exact ID in the configured prefix scope and refuses invalid generations. `recover(target)` is an explicit mutating operation. Tests cover generation selection, invalid/missing IDs, journal visibility, no mutation during inspection, and explicit recovery. Callers must serialize cross-process rotations/restores; this manager is orchestration, not a lock or distributed coordinator. |
+
+
+| Filesystem sync for SQLite backup and restore | Initial implementation | Backup database and manifest temp files are fsynced before publication; restore staging and journal temp files are fsynced before rename, and containing-directory sync is attempted after namespace transitions. Backup results report whether directory sync was supported. This improves crash durability but is not a universal power-loss guarantee; filesystem/hardware semantics remain deployment-specific. |

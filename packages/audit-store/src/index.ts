@@ -5,3 +5,5 @@ export * from "./sqlite-journal.js";
 export * from "./sqlite-external-anchor.js";
 export * from "./http-external-anchor.js";
 export * from "./sqlite-http-service.js";
+export * from "./node-http-server.js";
+export * from "./bearer-authorizer.js";

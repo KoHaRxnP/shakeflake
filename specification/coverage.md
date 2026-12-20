@@ -103,3 +103,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Transactional SQLite audit storage | Initial implementation | Adds a Node.js 22.13+ SQLite adapter with `BEGIN IMMEDIATE`, transactional compare-and-swap over revision/entry count/receipt head, atomic writes of the serialized audit log, receipt chain, and a separate local head row, stale-writer conflicts, rollback behavior, reopen persistence, and fail-closed detection of local row divergence. The local head row is not an independent rollback-resistant anchor; applications must pin the receipt digest in a separately controlled trust domain and verify all serialized Shakeflake values on recovery. |
+
+
+| Independent audit-head recovery gate | Initial implementation | Adds a read-only external-anchor contract and a fail-closed recovery function comparing independently retained log ID, entry count, checkpoint head, and receipt head against SQLite state. Missing or mismatched anchors reject recovery. Cryptographic log/receipt verification remains a separate required step; atomic coordination with a remote anchor is provider-specific and is not claimed. |

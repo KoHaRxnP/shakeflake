@@ -8,8 +8,7 @@ import {
 } from "./sqlite-backup.js";
 import {
   listSqliteBackupGenerations,
-  type SqliteBackupGenerationInspection,
-  type SqliteBackupGenerationOptions
+  type SqliteBackupGenerationInspection
 } from "./sqlite-backup-rotation.js";
 
 export interface SqliteRecoveryManagerOptions {

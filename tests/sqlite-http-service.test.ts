@@ -538,6 +538,85 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it("inspects recovery state without mutation and restores only an explicitly selected verified generation", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    const targetPath = join(directory, "target.sqlite");
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      source.prepare("INSERT INTO sample VALUES (?)").run("selected-generation");
+      const generation = await createSqliteBackupGeneration(source, directory, { prefix: "managed" });
+      const manager = new SqliteRecoveryManager(directory, { prefix: "managed" });
+
+      const journalPath = targetPath + ".restore-journal.json";
+      writeFileSync(journalPath, "{ malformed");
+      const before = readdirSync(directory).sort();
+      const snapshot = await manager.inspect(targetPath);
+      expect(snapshot.generations).toHaveLength(1);
+      expect(snapshot.generations[0]).toMatchObject({
+        generationId: generation.generationId,
+        status: "verified"
+      });
+      expect(snapshot.restore).toMatchObject({ status: "invalid" });
+      expect(readdirSync(directory).sort()).toEqual(before);
+      expect(existsSync(journalPath)).toBe(true);
+
+      await expect(manager.restoreGeneration("not-a-generation", targetPath))
+        .rejects.toThrow(/does not exist/);
+      await expect(manager.restoreGeneration(generation.generationId, targetPath))
+        .resolves.toMatchObject({ restoredPath: targetPath, integrity: "ok" });
+      const restored = new DatabaseSync(targetPath, { readOnly: true });
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "selected-generation" });
+      restored.close();
+      expect(existsSync(journalPath)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("routes explicit recovery through the manager without recovering during inspection", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-manager-explicit-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      await backupSqliteDatabase(source, join(directory, "backup.sqlite"));
+      const manifest = await verifySqliteBackup(join(directory, "backup.sqlite"));
+      const target = new DatabaseSync(targetPath);
+      target.exec("CREATE TABLE previous (value TEXT)");
+      target.close();
+      renameSync(targetPath, rollbackPath);
+      writeFileSync(stagedPath, "incomplete");
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "previous-moved",
+        manifest
+      }));
+
+      const manager = new SqliteRecoveryManager(directory);
+      await expect(manager.inspect(targetPath)).resolves.toMatchObject({
+        restore: { status: "valid", phase: "previous-moved", rollbackExists: true }
+      });
+      expect(existsSync(journalPath)).toBe(true);
+      await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "rolled-back" });
+      expect(existsSync(targetPath)).toBe(true);
+      expect(existsSync(journalPath)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("reports SQLite integrity and required schema health", () => {
     const { db, service } = setup();
     expect(service.healthCheck()).toEqual({ status: "healthy", integrity: "ok", schema: "ok" });

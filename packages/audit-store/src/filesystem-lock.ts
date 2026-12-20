@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, mkdir, open, readFile, rmdir, unlink } from "node:fs/promises";
+import { access, mkdir, open, readFile, readdir, rename, rmdir, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 export interface SqliteFilesystemLockOwner {
@@ -195,4 +195,105 @@ export async function withSqliteFilesystemLock<T>(
   if (operationError !== undefined) throw operationError;
   if (releaseError !== undefined) throw releaseError;
   return result as T;
+}
+
+
+export type SqliteFilesystemLockReleaseResult =
+  | { readonly status: "missing"; readonly lockPath: string }
+  | { readonly status: "released"; readonly lockPath: string }
+  | { readonly status: "changed"; readonly lockPath: string }
+  | { readonly status: "manual-intervention"; readonly lockPath: string; readonly quarantinePath: string };
+
+/**
+ * Release a stale lock only after an operator has independently confirmed that
+ * its owner process is stopped. The confirmation is an attestation, not a PID
+ * liveness check. The expected token is an optimistic concurrency guard.
+ *
+ * The lock directory is first atomically renamed to a unique quarantine path.
+ * Its owner token and directory contents are checked again before removal.
+ * Unexpected state is preserved for manual inspection.
+ */
+export async function releaseStaleSqliteFilesystemLock(options: {
+  readonly lockPath: string;
+  readonly expectedOwnerToken: string;
+  readonly confirmation: "owner-process-confirmed-stopped";
+}): Promise<SqliteFilesystemLockReleaseResult> {
+  const { lockPath, expectedOwnerToken, confirmation } = options;
+  if (typeof lockPath !== "string" || !lockPath.trim()) {
+    throw new TypeError("lockPath must be a non-empty path.");
+  }
+  if (typeof expectedOwnerToken !== "string" || !/^[0-9a-f-]{36}$/i.test(expectedOwnerToken)) {
+    throw new TypeError("expectedOwnerToken must be a UUID lock token.");
+  }
+  if (confirmation !== "owner-process-confirmed-stopped") {
+    throw new TypeError("Explicit confirmation that the lock owner process is stopped is required.");
+  }
+
+  const absoluteLockPath = resolve(lockPath);
+  const initial = await inspectSqliteFilesystemLock(absoluteLockPath);
+  if (initial.status === "missing") {
+    return Object.freeze({ status: "missing", lockPath: absoluteLockPath });
+  }
+  if (initial.status !== "valid" || initial.owner.token !== expectedOwnerToken) {
+    return Object.freeze({ status: "changed", lockPath: absoluteLockPath });
+  }
+
+  const quarantinePath = absoluteLockPath + ".stale-" + randomUUID();
+  try {
+    await rename(absoluteLockPath, quarantinePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return Object.freeze({ status: "missing", lockPath: absoluteLockPath });
+    }
+    if ((error as NodeJS.ErrnoException).code === "EEXIST"
+      || (error as NodeJS.ErrnoException).code === "ENOTEMPTY") {
+      return Object.freeze({ status: "changed", lockPath: absoluteLockPath });
+    }
+    throw error;
+  }
+
+  const quarantineInspection = await inspectSqliteFilesystemLock(quarantinePath);
+  let entries: string[];
+  try { entries = await readdir(quarantinePath); }
+  catch {
+    return Object.freeze({
+      status: "manual-intervention", lockPath: absoluteLockPath, quarantinePath
+    });
+  }
+
+  if (quarantineInspection.status !== "valid"
+    || quarantineInspection.owner.token !== expectedOwnerToken
+    || entries.length !== 1 || entries[0] !== "owner.json") {
+    try {
+      await access(absoluteLockPath);
+      return Object.freeze({
+        status: "manual-intervention", lockPath: absoluteLockPath, quarantinePath
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        return Object.freeze({
+          status: "manual-intervention", lockPath: absoluteLockPath, quarantinePath
+        });
+      }
+    }
+    try {
+      await rename(quarantinePath, absoluteLockPath);
+      return Object.freeze({ status: "changed", lockPath: absoluteLockPath });
+    } catch {
+      return Object.freeze({
+        status: "manual-intervention", lockPath: absoluteLockPath, quarantinePath
+      });
+    }
+  }
+
+  await unlink(resolve(quarantinePath, "owner.json"));
+  try {
+    await rmdir(quarantinePath);
+  } catch {
+    return Object.freeze({
+      status: "manual-intervention", lockPath: absoluteLockPath, quarantinePath
+    });
+  }
+  await syncDirectory(dirname(absoluteLockPath));
+  return Object.freeze({ status: "released", lockPath: absoluteLockPath });
 }

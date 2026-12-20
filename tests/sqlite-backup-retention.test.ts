@@ -66,7 +66,8 @@ describe("SQLite backup generation retention", () => {
     const third = await createSqliteBackupGeneration(database!, directory!, { prefix: "test", retain: 1 });
     expect(third.removedGenerations).toContain(first.generationId + ".sqlite");
     const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
-    expect(remaining.map(item => item.generationId)).toContain(second.generationId);
+    expect(remaining.map(item => item.generationId)).toContain(third.generationId);
+    expect(remaining.map(item => item.generationId)).not.toContain(second.generationId);
     expect(remaining.find(item => item.generationId.endsWith("00000000-0000-4000-8000-000000000000"))?.status).toBe("invalid");
     await expect(readFile(invalidPath)).resolves.toBeInstanceOf(Buffer);
     await expect(readFile(invalidManifest)).resolves.toBeInstanceOf(Buffer);

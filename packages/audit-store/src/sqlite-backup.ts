@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, copyFile, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -24,6 +24,31 @@ export interface SqliteBackupResult {
 function assertPath(value: string, name: string): void {
   if (typeof value !== "string" || !value.trim()) {
     throw new TypeError(name + " must be a non-empty path.");
+  }
+}
+
+type DirectorySyncStatus = "synced" | "unsupported";
+
+async function syncFile(path: string): Promise<void> {
+  const handle = await open(path, "r+");
+  try { await handle.sync(); }
+  finally { await handle.close(); }
+}
+
+async function syncDirectory(path: string): Promise<DirectorySyncStatus> {
+  let handle;
+  try {
+    handle = await open(path, "r");
+    await handle.sync();
+    return "synced";
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (["EINVAL", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM", "EACCES", "EBADF"].includes(String(code))) {
+      return "unsupported";
+    }
+    throw error;
+  } finally {
+    await handle?.close();
   }
 }
 
@@ -155,7 +180,7 @@ interface SqliteRestoreJournal {
   readonly manifest: SqliteBackupManifest;
 }
 
-async function writeRestoreJournal(path: string, journal: SqliteRestoreJournal): Promise<void> {
+async function writeRestoreJournal(path: string, journal: SqliteRestoreJournal): Promise<DirectorySyncStatus> {
   const temporary = path + ".tmp-" + randomUUID();
   try {
     await writeFile(temporary, JSON.stringify(journal) + "\n", { flag: "wx" });

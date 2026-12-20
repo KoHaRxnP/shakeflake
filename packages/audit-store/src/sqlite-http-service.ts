@@ -181,7 +181,8 @@ export class SqliteHttpAuditHeadService {
     if (authorization.status === "forbidden") return json(403, { error: "forbidden" });
     if (authorization.status !== "authorized" ||
         typeof authorization.principalId !== "string" ||
-        !authorization.principalId.trim()) {
+        !authorization.principalId.trim() || authorization.principalId.length > 256 ||
+        /[\\u0000-\\u001f\\u007f]/.test(authorization.principalId)) {
       return json(401, { error: "unauthenticated" });
     }
 
@@ -198,12 +199,16 @@ export class SqliteHttpAuditHeadService {
       FROM shakeflake_http_audit_heads WHERE log_id = ?
     `).get(logId) as Record<string, unknown> | undefined;
     if (!row) return null;
-    return Object.freeze({
+    const head: ExternalAuditHead = {
       logId: String(row.log_id),
       entryCount: Number(row.entry_count),
       checkpointHeadDigest: String(row.checkpoint_head_digest),
       receiptHeadDigest: String(row.receipt_head_digest)
-    });
+    };
+    if (!validHead(head, logId)) {
+      throw new Error("Stored audit head failed integrity validation.");
+    }
+    return Object.freeze(head);
   }
 
   async #compareAndSwap(request: Request, logId: string, principalId: string): Promise<Response> {

@@ -633,3 +633,117 @@ export function deserializeVerificationKeyRegistryCheckpoint(
     signature: value.signature
   });
 }
+
+
+export interface RegistryCheckpointChainVerification {
+  readonly status: "valid" | "empty" | "invalid-signature" | "chain-mismatch" | "registry-mismatch";
+  readonly checkpointCount: number;
+  readonly verifiedCheckpointCount: number;
+  readonly headCheckpointDigest: string | null;
+  readonly issues: readonly string[];
+}
+
+/**
+ * Verify an ordered checkpoint chain. Historical registry digests are authenticated
+ * by their signatures but cannot be compared with historical registry contents unless
+ * those snapshots are separately supplied. The final checkpoint is compared with the
+ * current registry. The caller remains responsible for independently pinning the
+ * expected chain head to detect truncation or rollback.
+ */
+export async function verifyVerificationKeyRegistryCheckpointChain(
+  checkpoints: readonly SignedVerificationKeyRegistryCheckpoint[],
+  registry: VerificationKeyRegistry,
+  publicKey: CryptoKey,
+  options: { readonly expectedHeadCheckpointDigest?: string; readonly expectedSignerKeyId?: string } = {}
+): Promise<RegistryCheckpointChainVerification> {
+  validatePublicKey(publicKey);
+  if (!Array.isArray(checkpoints)) throw new TypeError("Checkpoint chain must be an array.");
+  if (checkpoints.length === 0) {
+    return Object.freeze({
+      status: "empty", checkpointCount: 0, verifiedCheckpointCount: 0,
+      headCheckpointDigest: null, issues: Object.freeze(["Checkpoint chain is empty."])
+    });
+  }
+
+  const issues: string[] = [];
+  const seen = new Set<string>();
+  let previousDigest: string | null = null;
+  let previousTime = Number.NEGATIVE_INFINITY;
+  let verifiedCheckpointCount = 0;
+  let headCheckpointDigest: string | null = null;
+
+  for (let index = 0; index < checkpoints.length; index++) {
+    const checkpoint = checkpoints[index]!;
+    validateCheckpointShape(checkpoint);
+    if (checkpoint.previousCheckpointDigest !== previousDigest) {
+      issues.push(`Checkpoint ${index} does not link to the immediately preceding checkpoint.`);
+      return Object.freeze({
+        status: "chain-mismatch", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    const time = Date.parse(checkpoint.createdAt);
+    if (time < previousTime) {
+      issues.push(`Checkpoint ${index} is earlier than its predecessor.`);
+      return Object.freeze({
+        status: "chain-mismatch", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    if (options.expectedSignerKeyId !== undefined && checkpoint.signerKeyId !== options.expectedSignerKeyId) {
+      issues.push(`Checkpoint ${index} has an unexpected signer key ID.`);
+      return Object.freeze({
+        status: "invalid-signature", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    const digest = await digestText(checkpointDigestPayload(checkpoint));
+    if (seen.has(digest)) {
+      issues.push(`Checkpoint ${index} duplicates an earlier checkpoint.`);
+      return Object.freeze({
+        status: "chain-mismatch", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    const signatureValid = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" }, publicKey,
+      base64UrlDecode(checkpoint.signature), new TextEncoder().encode(checkpointPayload(checkpoint))
+    );
+    if (!signatureValid) {
+      issues.push(`Checkpoint ${index} has an invalid signature.`);
+      return Object.freeze({
+        status: "invalid-signature", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    verifiedCheckpointCount++;
+    seen.add(digest);
+    previousDigest = digest;
+    previousTime = time;
+    headCheckpointDigest = digest;
+  }
+
+  if (options.expectedHeadCheckpointDigest !== undefined &&
+      headCheckpointDigest !== options.expectedHeadCheckpointDigest) {
+    issues.push("The verified chain head does not match the independently expected head digest.");
+    return Object.freeze({
+      status: "chain-mismatch", checkpointCount: checkpoints.length,
+      verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+    });
+  }
+
+  const currentRegistryDigest = await digestText(await serializeVerificationKeyRegistry(registry));
+  const head = checkpoints[checkpoints.length - 1]!;
+  if (head.registryDigest !== currentRegistryDigest || head.historyCount !== registry.history().length) {
+    issues.push("The final checkpoint does not describe the supplied current registry snapshot.");
+    return Object.freeze({
+      status: "registry-mismatch", checkpointCount: checkpoints.length,
+      verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+    });
+  }
+
+  return Object.freeze({
+    status: "valid", checkpointCount: checkpoints.length,
+    verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze([])
+  });
+}

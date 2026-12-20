@@ -129,3 +129,10 @@ The adapter is an HTTP transport bridge, not a TLS server. Production deployment
 `createBearerAuditHeadAuthorizer` composes two host-provided operations: `authenticate(token, request)` must validate the token's signature or opaque-token lookup, issuer, audience, expiry, and revocation; `authorize(principal, logId, action)` must enforce per-log read/write permissions. The helper does not issue tokens, parse JWTs, or implement cryptography. It passes only the authenticated principal ID to the SQLite service for idempotency scoping. Missing or invalid credentials map to 401, denied permissions map to 403, and exceptions from either identity provider propagate to the service's 503 unavailable response. The authorization callback runs before idempotency lookup, so revoked or newly unauthorized callers cannot replay prior outcomes.
 
 The HTTP route treats each decoded `logId` as a single path segment; identifiers containing `/` are rejected. Use opaque IDs or encode hierarchical identity into a slash-free stable identifier.
+
+
+### SQLite multi-connection contention and recovery behavior
+
+Each SqliteHttpAuditHeadService configures PRAGMA busy_timeout on its supplied connection (default 5 seconds; configurable from 0 to 60 seconds). Writes continue to use BEGIN IMMEDIATE, so competing service instances connected to the same SQLite database serialize their write decisions. If a lock remains unavailable after the configured wait, the service returns 503 database_busy with Retry-After: 1; clients may retry with the same idempotency key and identical request body. The service does not automatically retry a write whose outcome may be ambiguous.
+
+The service also validates stored head rows before returning them, rather than assuming that a database file is always internally valid. Tests cover two independent SQLite connections competing for the same predecessor, explicit lock contention, and rejection of malformed persisted rows. This is connection-level SQLite coordination. It does not establish multi-region consensus, protect against restoring an older database copy, or remove the need for an independently controlled audit-head anchor.

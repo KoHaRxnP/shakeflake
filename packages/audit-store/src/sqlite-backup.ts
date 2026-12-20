@@ -360,18 +360,31 @@ async function recoverSqliteBackupRestoreUnlocked(
         reason: "The retained rollback candidate failed SQLite integrity validation; no files were changed."
       });
     }
+    let preservedTargetPath: string | null = null;
     try {
-      if (targetExists) await unlink(target);
+      // Never unlink an unexpected target occupant. It may be a partially
+      // installed database or another recoverable artifact. Move it aside
+      // under a fresh, non-overwriting name before installing the validated
+      // rollback candidate. If the second rename fails, both databases remain
+      // available and the journal plus rollback candidate allow a safe retry.
+      if (targetExists) {
+        preservedTargetPath = target + ".recovery-conflict-" + randomUUID() + ".sqlite";
+        await rename(target, preservedTargetPath);
+        await syncDirectory(dirname(target));
+      }
       await rename(journal.rollbackPath, target);
       await syncDirectory(dirname(target));
+      await assertSqliteIntegrity(target);
     } catch {
       // Keep the journal and all remaining files so the caller can repair the
-      // filesystem condition and retry recovery without losing the rollback.
+      // filesystem condition and retry recovery without losing either candidate.
       return Object.freeze({
         status: "manual-intervention",
         targetPath: target,
         rollbackPath: await exists(journal.rollbackPath) ? journal.rollbackPath : null,
-        reason: "Rollback replacement could not be completed; recovery state was preserved for a later retry."
+        reason: preservedTargetPath === null
+          ? "Rollback replacement could not be completed; recovery state was preserved for a later retry."
+          : "The previous target was preserved at " + preservedTargetPath + "; rollback installation needs manual recovery."
       });
     }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AuditStoreConflictError, SqliteRegistryAuditStore } from "../packages/audit-store/src/index.js";
+import { AuditStoreConflictError, ExternalAuditAnchorError, loadAuditStateWithExternalAnchor, SqliteRegistryAuditStore } from "../packages/audit-store/src/index.js";
 
 describe("SQLite registry audit store", () => {
   let store: SqliteRegistryAuditStore | undefined;
@@ -89,6 +89,22 @@ describe("SQLite registry audit store", () => {
       checkpointHeadDigest: genesis.checkpointHeadDigest,
       receiptHeadDigest: genesis.receiptHeadDigest
     });
+  });
+
+  it("requires an independent anchor to match before recovery", async () => {
+    store = new SqliteRegistryAuditStore(new DatabaseSync(":memory:"));
+    const saved = store.append(genesis);
+    const matching = { read: async () => ({
+      logId: saved.logId, entryCount: saved.entryCount,
+      checkpointHeadDigest: saved.checkpointHeadDigest, receiptHeadDigest: saved.receiptHeadDigest
+    }) };
+    await expect(loadAuditStateWithExternalAnchor(store, saved.logId, matching)).resolves.toMatchObject({ revision: 1 });
+    await expect(loadAuditStateWithExternalAnchor(store, saved.logId, { read: async () => null }))
+      .rejects.toThrow(ExternalAuditAnchorError);
+    await expect(loadAuditStateWithExternalAnchor(store, saved.logId, { read: async () => ({
+      logId: saved.logId, entryCount: 1,
+      checkpointHeadDigest: "c".repeat(64), receiptHeadDigest: "d".repeat(64)
+    }) })).rejects.toThrow(/does not match/);
   });
 
   it("fails closed if the local head row is missing", () => {

@@ -683,7 +683,7 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
-  it("keeps the restore journal and retries when target removal blocks rollback", async () => {
+  it("preserves a non-file target occupant before installing the retained rollback", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-retry-"));
     const source = new DatabaseSync(":memory:");
     databases.push(source);
@@ -716,24 +716,21 @@ describe("SqliteHttpAuditHeadService", () => {
       }));
 
       await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
-        status: "manual-intervention",
-        rollbackPath,
-        reason: expect.stringContaining("could not be completed")
+        status: "rolled-back",
+        rollbackPath: null,
+        reason: null
       });
       expect(existsSync(targetPath)).toBe(true);
-      expect(existsSync(rollbackPath)).toBe(true);
-      expect(existsSync(journalPath)).toBe(true);
-      expect(existsSync(stagedPath)).toBe(true);
+      expect(existsSync(rollbackPath)).toBe(false);
+      expect(existsSync(journalPath)).toBe(false);
+      expect(existsSync(stagedPath)).toBe(false);
 
-      rmSync(targetPath, { recursive: true });
-      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
-        status: "rolled-back"
-      });
       const restored = new DatabaseSync(targetPath, { readOnly: true });
       expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
       restored.close();
-      expect(existsSync(journalPath)).toBe(false);
-      expect(existsSync(rollbackPath)).toBe(false);
+      const preserved = readdirSync(directory).find(name => name.startsWith("target.sqlite.recovery-conflict-"));
+      expect(preserved).toBeDefined();
+      expect(statSync(join(directory, preserved!)).isDirectory()).toBe(true);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

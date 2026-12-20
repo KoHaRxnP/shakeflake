@@ -60,8 +60,10 @@ function validateCandidate(candidate: PendingExternalAuditAppend): void {
     throw new TypeError("Candidate state and replacement head disagree.");
   }
   if (expected && (expected.logId !== replacement.logId ||
-      replacement.entryCount !== expected.entryCount + 1)) {
-    throw new TypeError("Candidate must extend its expected head by exactly one entry.");
+      replacement.entryCount !== expected.entryCount + 1 ||
+      replacement.checkpointHeadDigest === expected.checkpointHeadDigest ||
+      replacement.receiptHeadDigest === expected.receiptHeadDigest)) {
+    throw new TypeError("Candidate must extend its expected head and advance both signed digests.");
   }
   if (!expected && replacement.entryCount !== 1) {
     throw new TypeError("Genesis must contain exactly one entry.");

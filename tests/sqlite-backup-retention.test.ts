@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  createSqliteBackupGeneration,
+  listSqliteBackupGenerations
+} from "../packages/audit-store/src/index.js";
+
+describe("SQLite backup generation retention", () => {
+  let directory: string | undefined;
+  let database: DatabaseSync | undefined;
+
+  afterEach(async () => {
+    database?.close();
+    database = undefined;
+    if (directory) await rm(directory, { recursive: true, force: true });
+    directory = undefined;
+  });
+
+  async function setup(): Promise<void> {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-backup-retention-"));
+    database = new DatabaseSync(":memory:");
+    database.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('durable');");
+  }
+
+  it("retains the newest verified generation and removes its database before its manifest", async () => {
+    await setup();
+    const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 5));
+    const second = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 5));
+    const third = await createSqliteBackupGeneration(database!, directory!, { prefix: "test", retain: 1 });
+
+    expect(third.removedGenerations).toContain(first.generationId + ".sqlite");
+    expect(third.removedGenerations).toContain(second.generationId + ".sqlite");
+
+    const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(remaining.map(item => item.generationId)).toEqual([third.generationId]);
+    await expect(readFile(first.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(first.manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(second.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(second.manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(third.destinationPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(third.manifestPath)).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("preserves invalid and unmanifested generation candidates during pruning", async () => {
+    await setup();
+    const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 5));
+    const second = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+
+    const invalidPath = join(directory!, "test-20261220T123456789Z-00000000-0000-4000-8000-000000000000.sqlite");
+    await writeFile(invalidPath, "not a sqlite database");
+    const invalidManifest = invalidPath + ".manifest.json";
+    await writeFile(invalidManifest, JSON.stringify({
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T12:34:56.789Z",
+      pagesCopied: 1,
+      sha256: "0".repeat(64)
+    }));
+
+    const third = await createSqliteBackupGeneration(database!, directory!, { prefix: "test", retain: 1 });
+    expect(third.removedGenerations).toContain(first.generationId + ".sqlite");
+    const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(remaining.map(item => item.generationId)).toContain(second.generationId);
+    expect(remaining.find(item => item.generationId.endsWith("00000000-0000-4000-8000-000000000000"))?.status).toBe("invalid");
+    await expect(readFile(invalidPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(invalidManifest)).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("does not prune any generation when retention is omitted", async () => {
+    await setup();
+    const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const second = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    expect(first.removedGenerations).toEqual([]);
+    expect(second.removedGenerations).toEqual([]);
+    const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(remaining).toHaveLength(2);
+    expect(remaining.every(item => item.status === "verified")).toBe(true);
+  });
+});

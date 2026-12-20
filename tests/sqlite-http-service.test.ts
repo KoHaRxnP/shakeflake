@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { SqliteHttpAuditHeadService } from "../packages/audit-store/src/index.js";
+import { HttpExternalAuditHeadCas, SqliteHttpAuditHeadService } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -38,6 +38,25 @@ afterEach(() => {
 });
 
 describe("SqliteHttpAuditHeadService", () => {
+  it("integrates with the HTTP client adapter through the Fetch handler", async () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    const service = new SqliteHttpAuditHeadService(db, {
+      authorize: request => request.headers.get("authorization") === "Bearer integration-token"
+        ? { status: "authorized", principalId: "integration-client" }
+        : { status: "unauthenticated" }
+    });
+    const client = new HttpExternalAuditHeadCas("https://audit.example.test", {
+      getAccessToken: () => "integration-token",
+      fetch: async (input, init) => service.handle(new Request(input, init))
+    });
+    const genesis = head("http-integration", 1, "a", "b");
+    expect(await client.read(genesis.logId)).toBeNull();
+    await expect(client.compareAndSwap(genesis.logId, null, genesis)).resolves.toBe(true);
+    await expect(client.read(genesis.logId)).resolves.toEqual(genesis);
+    await expect(client.compareAndSwap(genesis.logId, null, head(genesis.logId, 1, "c", "d"))).resolves.toBe(false);
+  });
+
   it("persists a successful CAS and its idempotent result atomically", async () => {
     const { db, service } = setup();
     const first = head("persisted", 1, "a", "b");

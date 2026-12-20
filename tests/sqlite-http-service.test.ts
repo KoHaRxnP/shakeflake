@@ -94,7 +94,6 @@ describe("SqliteHttpAuditHeadService", () => {
     try {
       firstDb = new DatabaseSync(path);
       secondDb = new DatabaseSync(path);
-      databases.push(firstDb, secondDb);
       const options = {
         authorize: () => ({ status: "authorized" as const, principalId: "shared-client" }),
         busyTimeoutMs: 10_000
@@ -119,6 +118,32 @@ describe("SqliteHttpAuditHeadService", () => {
     } finally {
       firstDb?.close();
       secondDb?.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("returns a retryable response when another connection holds the write lock", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-http-lock-"));
+    const path = join(directory, "audit.sqlite");
+    const lockDb = new DatabaseSync(path);
+    const serviceDb = new DatabaseSync(path);
+    try {
+      const service = new SqliteHttpAuditHeadService(serviceDb, {
+        authorize: () => ({ status: "authorized", principalId: "alice" }),
+        busyTimeoutMs: 0
+      });
+      lockDb.exec("BEGIN IMMEDIATE");
+      const response = await service.handle(request("locked", "POST", "alice", {
+        expected: null, replacement: head("locked", 1, "a", "b")
+      }, key("9")));
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.json()).toEqual({ error: "database_busy" });
+      lockDb.exec("ROLLBACK");
+    } finally {
+      try { lockDb.exec("ROLLBACK"); } catch { /* no transaction remains */ }
+      lockDb.close();
+      serviceDb.close();
       rmSync(directory, { recursive: true, force: true });
     }
   });

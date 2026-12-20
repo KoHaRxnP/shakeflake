@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, copyFile, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, lstat, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -628,6 +628,10 @@ export function rollbackSqliteBackup(
   }
 
   return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", async () => {
+    const sourceStat = await lstat(source);
+    if (!sourceStat.isFile()) {
+      throw new Error("Rollback source must be a regular file; symbolic links and other filesystem objects are not accepted.");
+    }
     await assertSqliteIntegrity(source);
     const digest = await hashFile(source);
     const manifestPath = join(dirname(target), "." + basename(target) + ".rollback-manifest-" + randomUUID() + ".tmp");

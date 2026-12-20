@@ -56,6 +56,20 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<stri
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
+function isSqliteBusy(error: unknown): boolean {
+  if (error === null || typeof error !== "object") return false;
+  const candidate = error as { readonly code?: unknown; readonly errcode?: unknown; readonly message?: unknown };
+  return candidate.errcode === 5 || candidate.errcode === 6 ||
+    /SQLITE_BUSY|SQLITE_LOCKED/.test(String(candidate.code ?? candidate.message ?? ""));
+}
+
+function databaseBusy(): Response {
+  return Response.json({ error: "database_busy" }, {
+    status: 503,
+    headers: { "cache-control": "no-store", "retry-after": "1" }
+  });
+}
+
 function json(status: number, value: unknown): Response {
   return Response.json(value, { status, headers: { "cache-control": "no-store" } });
 }
@@ -252,7 +266,12 @@ export class SqliteHttpAuditHeadService {
     }
 
     const bodyDigest = createHash("sha256").update(rawBody, "utf8").digest("hex");
-    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      this.#db.exec("BEGIN IMMEDIATE");
+    } catch (error) {
+      if (isSqliteBusy(error)) return databaseBusy();
+      throw error;
+    }
     try {
       const prior = this.#db.prepare(`
         SELECT body_digest, response_status, response_body
@@ -297,6 +316,7 @@ export class SqliteHttpAuditHeadService {
         : json(409, { error: "stale_predecessor" });
     } catch (error) {
       try { this.#db.exec("ROLLBACK"); } catch { /* transaction already closed */ }
+      if (isSqliteBusy(error)) return databaseBusy();
       throw error;
     }
   }

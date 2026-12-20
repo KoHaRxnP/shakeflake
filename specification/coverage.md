@@ -162,3 +162,5 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | SQLite rollback temporary-manifest recovery | Initial implementation | Restore recovery now removes only exact UUID-named rollback digest-manifest temporaries when no restore journal exists or after a journal state has been safely reconciled. Unrelated names are preserved. Tests cover no-journal cleanup and nonmatching-file preservation. |
+
+| Non-destructive SQLite restore recovery | Initial implementation | When a verified rollback candidate must replace an unexpected target occupant, recovery first renames that occupant to a fresh UUID-scoped `recovery-conflict` file rather than unlinking it. The candidate is then installed and revalidated. If installation fails, the journal and remaining candidate are retained for retry; preserved conflict files are never automatically deleted. A recovery test verifies both the restored database and byte-for-byte preservation of the unexpected occupant. |

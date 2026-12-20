@@ -305,8 +305,14 @@ export async function restoreSqliteBackup(
   const token = randomUUID();
   const stagedPath = join(targetDirectory, "." + basename(target) + ".restore-" + token + ".tmp");
   const rollbackPath = target + ".rollback-" + token + ".sqlite";
+  const journalPath = target + ".restore-journal.json";
+  if (await exists(journalPath)) {
+    throw new Error("An unfinished restore journal already exists; call recoverSqliteBackupRestore() first.");
+  }
   let previousMoved = false;
   let stagedInstalled = false;
+  let hadPreviousTarget = false;
+  let journalWritten = false;
 
   try {
     // A live WAL/SHM pair can contain state not represented by the main file.
@@ -322,18 +328,31 @@ export async function restoreSqliteBackup(
 
     await copyFile(source, stagedPath);
     await verifySqliteBackup(stagedPath, manifestPath);
+    hadPreviousTarget = await exists(target);
+    const journal: SqliteRestoreJournal = Object.freeze({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath: target,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget,
+      phase: "prepared",
+      manifest
+    });
+    await writeRestoreJournal(journalPath, journal);
+    journalWritten = true;
 
-    try {
+    if (hadPreviousTarget) {
       await rename(target, rollbackPath);
       previousMoved = true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      await writeRestoreJournal(journalPath, Object.freeze({ ...journal, phase: "previous-moved" }));
     }
 
     try {
       await rename(stagedPath, target);
       stagedInstalled = true;
       await assertSqliteIntegrity(target);
+      await writeRestoreJournal(journalPath, Object.freeze({ ...journal, phase: "installed" }));
     } catch (restoreError) {
       if (stagedInstalled) {
         try { await unlink(target); } catch { /* best-effort removal of failed candidate */ }
@@ -342,9 +361,12 @@ export async function restoreSqliteBackup(
         await rename(rollbackPath, target);
         previousMoved = false;
       }
+      try { await unlink(journalPath); journalWritten = false; } catch { /* recovery API can reconcile the journal */ }
       throw restoreError;
     }
 
+    await unlink(journalPath);
+    journalWritten = false;
     return Object.freeze({
       restoredPath: target,
       rollbackPath: previousMoved ? rollbackPath : null,
@@ -352,6 +374,9 @@ export async function restoreSqliteBackup(
       integrity: "ok"
     });
   } finally {
-    try { await unlink(stagedPath); } catch { /* staged file may already have been renamed */ }
+    // If a journal exists, leave staged/rollback files intact for explicit recovery.
+    if (!journalWritten) {
+      try { await unlink(stagedPath); } catch { /* staged file may already have been renamed */ }
+    }
   }
 }

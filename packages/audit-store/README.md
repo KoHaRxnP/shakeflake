@@ -52,3 +52,10 @@ On startup, load the persisted state, deserialize and cryptographically verify t
 The `shakeflake_audit_heads` table is a local consistency guard, not an independent anchor. An attacker or restore operation that replaces the whole SQLite database can roll back both the log and local head. For rollback resistance, retain the latest receipt digest (and log ID / entry count) in a separately controlled service, device, or storage domain. If that external anchor is unavailable or disagrees, fail closed.
 
 The adapter stores already serialized Shakeflake values and does not itself decide authority-key trust, source evidence, or receipt validity.
+
+
+## Independent-anchor recovery gate
+
+`loadAuditStateWithExternalAnchor(store, logId, anchor)` requires an independently implemented `ExternalAuditHeadAnchor` and rejects missing or mismatched external state. The anchor must be backed by a separately controlled service or storage domain; a second table or file managed with the same SQLite database does not provide rollback resistance. This gate compares external head metadata only. Callers must still deserialize and cryptographically verify the audit log and receipt chain with `@shakeflake/analyzer`.
+
+The interface is deliberately read-only. Updating an external anchor and committing SQLite cannot be made atomic by this local adapter without a distributed transaction. Applications must define an explicit staged append/reconciliation protocol for their chosen external service; a successful SQLite commit does not imply that the external anchor advanced.

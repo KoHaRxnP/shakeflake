@@ -67,6 +67,25 @@ describe("SqliteHttpAuditHeadService", () => {
     expect(db.prepare("SELECT COUNT(*) AS count FROM shakeflake_http_audit_idempotency").get()).toMatchObject({ count: 1 });
   });
 
+  it("serializes concurrent writers so only one request advances a predecessor", async () => {
+    const { service } = setup();
+    const expected = head("concurrent-http", 1, "a", "b");
+    await service.handle(request("concurrent-http", "POST", "alice", {
+      expected: null, replacement: expected
+    }, key("a")));
+    const candidates = [
+      { expected, replacement: head("concurrent-http", 2, "c", "d") },
+      { expected, replacement: head("concurrent-http", 2, "e", "f") }
+    ];
+    const responses = await Promise.all(candidates.map((candidate, index) =>
+      service.handle(request("concurrent-http", "POST", "alice", candidate, key(index === 0 ? "b" : "c")))
+    ));
+    expect(responses.map(response => response.status).sort()).toEqual([204, 409]);
+    expect(await (await service.handle(request("concurrent-http"))).json()).toMatchObject({
+      head: expect.objectContaining({ entryCount: 2 })
+    });
+  });
+
   it("replays stale conflicts and rejects reuse of a key with a different body", async () => {
     const { service } = setup();
     const first = head("stale", 1, "a", "b");

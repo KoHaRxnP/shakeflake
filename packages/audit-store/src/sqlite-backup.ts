@@ -19,6 +19,7 @@ export interface SqliteBackupResult {
   readonly pagesCopied: number;
   readonly sha256: string;
   readonly integrity: "ok";
+  readonly durability: "file-synced-directory-sync-unsupported" | "file-and-directory-synced";
 }
 
 function assertPath(value: string, name: string): void {
@@ -110,6 +111,8 @@ export async function backupSqliteDatabase(
     throw new Error("SQLite backup returned an invalid page count.");
   }
   await assertSqliteIntegrity(destinationPath);
+  await syncFile(destinationPath);
+  const databaseDirectorySync = await syncDirectory(dirname(resolve(destinationPath)));
   const sha256 = await hashFile(destinationPath);
   const manifest: SqliteBackupManifest = Object.freeze({
     format: "shakeflake-sqlite-backup",
@@ -120,9 +123,12 @@ export async function backupSqliteDatabase(
   });
 
   const temporaryPath = manifestPath + ".tmp-" + process.pid + "-" + Date.now();
+  let manifestDirectorySync: DirectorySyncStatus = "synced";
   try {
     await writeFile(temporaryPath, JSON.stringify(manifest) + "\n", { flag: "wx" });
+    await syncFile(temporaryPath);
     await rename(temporaryPath, manifestPath);
+    manifestDirectorySync = await syncDirectory(dirname(resolve(manifestPath)));
   } catch (error) {
     try { await unlink(temporaryPath); } catch { /* best-effort temporary-file cleanup */ }
     throw error;
@@ -133,7 +139,10 @@ export async function backupSqliteDatabase(
     manifestPath,
     pagesCopied,
     sha256,
-    integrity: "ok"
+    integrity: "ok",
+    durability: databaseDirectorySync === "synced" && manifestDirectorySync === "synced"
+      ? "file-and-directory-synced"
+      : "file-synced-directory-sync-unsupported"
   });
 }
 
@@ -184,7 +193,9 @@ async function writeRestoreJournal(path: string, journal: SqliteRestoreJournal):
   const temporary = path + ".tmp-" + randomUUID();
   try {
     await writeFile(temporary, JSON.stringify(journal) + "\n", { flag: "wx" });
+    await syncFile(temporary);
     await rename(temporary, path);
+    return await syncDirectory(dirname(resolve(path)));
   } catch (error) {
     try { await unlink(temporary); } catch { /* best-effort temporary-file cleanup */ }
     throw error;
@@ -453,7 +464,10 @@ export interface SqliteBackupRestoreResult {
  *
  * The target database must be closed by every process and must have no -wal or
  * -shm sidecars. Callers must serialize restore operations for this target.
- * The previous database is retained at rollbackPath after success.
+ * The previous database is retained at rollbackPath after success. Files are
+ * fsynced before publication; directory fsync is attempted but may be
+ * unsupported by the host filesystem, so universal power-loss durability is
+ * not guaranteed.
  */
 export async function restoreSqliteBackup(
   backupPath: string,
@@ -496,6 +510,7 @@ export async function restoreSqliteBackup(
     }
 
     await copyFile(source, stagedPath);
+    await syncFile(stagedPath);
     // Bind the staged bytes to the exact manifest snapshot verified above.
     // Re-reading manifestPath here would permit a manifest replacement between
     // source verification and staging to change the restore's trust basis.
@@ -519,12 +534,14 @@ export async function restoreSqliteBackup(
 
     if (hadPreviousTarget) {
       await rename(target, rollbackPath);
+      await syncDirectory(targetDirectory);
       previousMoved = true;
       await writeRestoreJournal(journalPath, Object.freeze({ ...journal, phase: "previous-moved" }));
     }
 
     try {
       await rename(stagedPath, target);
+      await syncDirectory(targetDirectory);
       await assertSqliteIntegrity(target);
       await writeRestoreJournal(journalPath, Object.freeze({ ...journal, phase: "installed" }));
     } catch (restoreError) {
@@ -537,6 +554,7 @@ export async function restoreSqliteBackup(
     }
 
     await unlink(journalPath);
+    await syncDirectory(targetDirectory);
     journalWritten = false;
     return Object.freeze({
       restoredPath: target,

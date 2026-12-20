@@ -33,10 +33,15 @@ describe("SQLite external anchor CAS integration", () => {
   let store: SqliteRegistryAuditStore | undefined;
 
   afterEach(() => {
-    store?.close();
-    store = undefined;
+    if (store) {
+      store.close();
+      store = undefined;
+      localDb = undefined;
+    } else if (localDb) {
+      localDb.close();
+      localDb = undefined;
+    }
     if (anchorDb) { anchorDb.close(); anchorDb = undefined; }
-    if (localDb) { localDb.close(); localDb = undefined; }
   });
 
   it("coordinates local journal and independent SQLite anchor through the append protocol", async () => {

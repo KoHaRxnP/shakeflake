@@ -985,3 +985,183 @@ export async function verifyVerificationKeyRegistryCheckpointChainAgainstSnapsho
     verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze([])
   });
 }
+
+
+export interface VerificationKeyRegistryAuditEntry {
+  readonly checkpoint: SignedVerificationKeyRegistryCheckpoint;
+  readonly registry: string;
+}
+export interface VerificationKeyRegistryAuditLog {
+  readonly format: "shakeflake-verification-key-registry-audit-log";
+  readonly formatVersion: 1;
+  readonly entries: readonly VerificationKeyRegistryAuditEntry[];
+}
+export interface VerificationKeyRegistryAuditLogVerification {
+  readonly status: "valid" | "empty" | "invalid-signature" | "chain-mismatch" | "registry-mismatch" | "history-regression" | "history-mismatch" | "snapshot-count-mismatch";
+  readonly entryCount: number;
+  readonly verifiedEntryCount: number;
+  readonly headCheckpointDigest: string | null;
+  readonly issues: readonly string[];
+}
+
+function freezeAuditLog(entries: readonly VerificationKeyRegistryAuditEntry[]): VerificationKeyRegistryAuditLog {
+  return Object.freeze({
+    format: "shakeflake-verification-key-registry-audit-log" as const,
+    formatVersion: 1 as const,
+    entries: Object.freeze(entries.map(entry => Object.freeze({
+      checkpoint: Object.freeze({ ...entry.checkpoint }),
+      registry: entry.registry
+    })))
+  });
+}
+
+/** Start a durable audit log with a signed genesis checkpoint. */
+export async function createVerificationKeyRegistryAuditLog(
+  checkpoint: SignedVerificationKeyRegistryCheckpoint,
+  registry: VerificationKeyRegistry,
+  signerPublicKey: CryptoKey
+): Promise<VerificationKeyRegistryAuditLog> {
+  const verified = await verifyVerificationKeyRegistryCheckpoint(checkpoint, registry, signerPublicKey, {
+    expectedPreviousCheckpointDigest: null
+  });
+  if (verified.status !== "valid") throw new Error("Genesis checkpoint does not verify against the supplied registry.");
+  return freezeAuditLog([{ checkpoint, registry: await serializeVerificationKeyRegistry(registry) }]);
+}
+
+/**
+ * Append one signed snapshot. The input log is validated before extension; callers
+ * must still persist the returned value atomically and retain an independent head.
+ */
+export async function appendVerificationKeyRegistryAuditLog(
+  log: VerificationKeyRegistryAuditLog,
+  checkpoint: SignedVerificationKeyRegistryCheckpoint,
+  registry: VerificationKeyRegistry,
+  signerPublicKey: CryptoKey
+): Promise<VerificationKeyRegistryAuditLog> {
+  validateAuditLogShape(log);
+  const existing = await Promise.all(log.entries.map(entry => deserializeVerificationKeyRegistry(entry.registry)));
+  const existingCheck = await verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
+    log.entries.map(entry => entry.checkpoint), existing, signerPublicKey
+  );
+  if (existingCheck.status !== "valid") throw new Error("Cannot append to an invalid registry audit log.");
+  const previous = existingCheck.headCheckpointDigest;
+  const verified = await verifyVerificationKeyRegistryCheckpoint(checkpoint, registry, signerPublicKey, {
+    expectedPreviousCheckpointDigest: previous
+  });
+  if (verified.status !== "valid") throw new Error("New checkpoint does not extend the audit log or match its registry snapshot.");
+  const next = freezeAuditLog([
+    ...log.entries,
+    { checkpoint, registry: await serializeVerificationKeyRegistry(registry) }
+  ]);
+  const snapshots = [...existing, registry];
+  const chainCheck = await verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
+    next.entries.map(entry => entry.checkpoint), snapshots, signerPublicKey
+  );
+  if (chainCheck.status !== "valid") throw new Error("Appended audit log failed full-chain validation.");
+  return next;
+}
+
+function validateAuditLogShape(value: unknown): asserts value is VerificationKeyRegistryAuditLog {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Malformed verification key registry audit log.");
+  }
+  const item = value as Record<string, unknown>;
+  if (Object.keys(item).sort().join(",") !== "entries,format,formatVersion" ||
+      item.format !== "shakeflake-verification-key-registry-audit-log" ||
+      item.formatVersion !== 1 || !Array.isArray(item.entries)) {
+    throw new TypeError("Malformed or unsupported verification key registry audit log.");
+  }
+  for (const entry of item.entries) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) ||
+        Object.keys(entry).sort().join(",") !== "checkpoint,registry" ||
+        typeof (entry as Record<string, unknown>).registry !== "string") {
+      throw new TypeError("Malformed registry audit log entry.");
+    }
+    validateCheckpointShape((entry as Record<string, unknown>).checkpoint);
+  }
+}
+
+/** Canonical JSON persistence with a SHA-256 integrity digest over every entry. */
+export async function serializeVerificationKeyRegistryAuditLog(
+  log: VerificationKeyRegistryAuditLog
+): Promise<string> {
+  validateAuditLogShape(log);
+  const payload = {
+    format: log.format,
+    formatVersion: log.formatVersion,
+    entries: log.entries.map(entry => ({
+      checkpoint: JSON.parse(serializeVerificationKeyRegistryCheckpoint(entry.checkpoint)),
+      registry: entry.registry
+    }))
+  };
+  const integrity = await digestText(JSON.stringify(payload));
+  return JSON.stringify({ ...payload, integrity });
+}
+
+/** Restore an immutable log and validate each embedded registry snapshot and envelope digest. */
+export async function deserializeVerificationKeyRegistryAuditLog(
+  serialized: string
+): Promise<VerificationKeyRegistryAuditLog> {
+  let value: unknown;
+  try { value = JSON.parse(serialized); }
+  catch { throw new TypeError("Registry audit log must be valid JSON."); }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Malformed registry audit log envelope.");
+  }
+  const envelope = value as Record<string, unknown>;
+  if (Object.keys(envelope).sort().join(",") !== "entries,format,formatVersion,integrity" ||
+      envelope.format !== "shakeflake-verification-key-registry-audit-log" ||
+      envelope.formatVersion !== 1 || !Array.isArray(envelope.entries) ||
+      typeof envelope.integrity !== "string" || !/^sha256:[0-9a-f]{64}$/.test(envelope.integrity)) {
+    throw new TypeError("Malformed or unsupported registry audit log envelope.");
+  }
+  const payload = {
+    format: envelope.format,
+    formatVersion: envelope.formatVersion,
+    entries: envelope.entries
+  };
+  if (await digestText(JSON.stringify(payload)) !== envelope.integrity) {
+    throw new Error("Registry audit log integrity check failed.");
+  }
+  const entries: VerificationKeyRegistryAuditEntry[] = [];
+  for (const raw of envelope.entries) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) ||
+        Object.keys(raw).sort().join(",") !== "checkpoint,registry" ||
+        typeof (raw as Record<string, unknown>).registry !== "string") {
+      throw new TypeError("Malformed registry audit log entry.");
+    }
+    const entry = raw as Record<string, unknown>;
+    const checkpoint = deserializeVerificationKeyRegistryCheckpoint(JSON.stringify(entry.checkpoint));
+    const registry = String(entry.registry);
+    await deserializeVerificationKeyRegistry(registry);
+    entries.push({ checkpoint, registry });
+  }
+  return freezeAuditLog(entries);
+}
+
+/** Verify signatures, snapshot contents, lifecycle-history continuity, and optional pinned head. */
+export async function verifyVerificationKeyRegistryAuditLog(
+  log: VerificationKeyRegistryAuditLog,
+  signerPublicKey: CryptoKey,
+  options: { readonly expectedHeadCheckpointDigest?: string } = {}
+): Promise<VerificationKeyRegistryAuditLogVerification> {
+  validateAuditLogShape(log);
+  if (log.entries.length === 0) {
+    return Object.freeze({
+      status: "empty", entryCount: 0, verifiedEntryCount: 0,
+      headCheckpointDigest: null, issues: Object.freeze(["Audit log is empty."])
+    });
+  }
+  const snapshots = await Promise.all(log.entries.map(entry => deserializeVerificationKeyRegistry(entry.registry)));
+  const result = await verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
+    log.entries.map(entry => entry.checkpoint), snapshots, signerPublicKey,
+    options.expectedHeadCheckpointDigest === undefined ? {} : { expectedHeadCheckpointDigest: options.expectedHeadCheckpointDigest }
+  );
+  return Object.freeze({
+    status: result.status,
+    entryCount: result.checkpointCount,
+    verifiedEntryCount: result.verifiedCheckpointCount,
+    headCheckpointDigest: result.headCheckpointDigest,
+    issues: result.issues
+  });
+}

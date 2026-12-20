@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { copyFile, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -184,7 +184,7 @@ export async function restoreSqliteBackup(
     // A live WAL/SHM pair can contain state not represented by the main file.
     for (const sidecar of [target + "-wal", target + "-shm"]) {
       try {
-        await readFile(sidecar);
+        await access(sidecar);
         throw new Error("Restore target has SQLite sidecar files; close all connections and resolve them before restoring.");
       } catch (error) {
         if (error instanceof Error && error.message.startsWith("Restore target")) throw error;

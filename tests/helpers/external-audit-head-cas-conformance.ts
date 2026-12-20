@@ -47,7 +47,7 @@ export function runExternalAuditHeadCasConformance(
     it("rejects stale predecessors without changing the current head", async () => {
       const anchor = await setup();
       const genesis = head("conformance-stale", 1, "c", "d");
-      const replacement = head(genesis.logId, 2, "e", "f");
+      const replacement = head(genesis.logId, 1, "e", "f");
       await anchor.compareAndSwap(genesis.logId, null, genesis);
       await expect(anchor.compareAndSwap(genesis.logId, null, replacement)).resolves.toBe(false);
       await expect(anchor.read(genesis.logId)).resolves.toEqual(genesis);

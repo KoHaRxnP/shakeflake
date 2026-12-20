@@ -301,6 +301,38 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it("prunes idempotency outcomes only before an explicit cutoff in bounded batches", async () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    let currentTime = new Date("2020-01-01T00:00:00.000Z");
+    const service = new SqliteHttpAuditHeadService(db, {
+      authorize: () => ({ status: "authorized", principalId: "retention-client" }),
+      now: () => new Date(currentTime)
+    });
+    for (const [logId, suffix] of [["old-a", "a"], ["old-b", "b"]] as const) {
+      const replacement = head(logId, 1, "a", "b");
+      expect((await service.handle(request(logId, "POST", "alice", {
+        expected: null, replacement
+      }, key(suffix)))).status).toBe(204);
+    }
+    currentTime = new Date("2024-01-01T00:00:00.000Z");
+    const recent = head("recent", 1, "c", "d");
+    expect((await service.handle(request("recent", "POST", "alice", {
+      expected: null, replacement: recent
+    }, key("c")))).status).toBe(204);
+
+    expect(service.pruneIdempotencyRecords(new Date("2023-01-01T00:00:00.000Z"), 1)).toBe(1);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM shakeflake_http_audit_idempotency").get())
+      .toMatchObject({ count: 2 });
+    expect(service.pruneIdempotencyRecords(new Date("2023-01-01T00:00:00.000Z"), 10)).toBe(1);
+    expect(service.pruneIdempotencyRecords(new Date("2023-01-01T00:00:00.000Z"), 10)).toBe(0);
+    expect((await service.handle(request("recent", "POST", "alice", {
+      expected: null, replacement: recent
+    }, key("c")))).status).toBe(204);
+    expect(() => service.pruneIdempotencyRecords(new Date("invalid"))).toThrow(/valid Date/);
+    expect(() => service.pruneIdempotencyRecords(new Date(), 0)).toThrow(/limit/);
+  });
+
   it("rolls back the head update when idempotency persistence fails", async () => {
     const { db, service } = setup();
     db.exec(`CREATE TRIGGER reject_http_idempotency BEFORE INSERT ON shakeflake_http_audit_idempotency

@@ -431,4 +431,37 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(fs.access(stagedPath)).rejects.toThrow();
   });
 
+
+  it("keeps the installed database and retained rollback when journal removal already completed", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const rollbackPath = targetPath + ".rollback-" + randomUUID() + ".sqlite";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('installed');");
+    target.close();
+    const rollback = new DatabaseSync(rollbackPath);
+    rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    rollback.close();
+    const orphanJournalTemp = targetPath + ".restore-journal.json.tmp-" + randomUUID();
+    await fs.writeFile(orphanJournalTemp, JSON.stringify({ phase: "installed" }) + "\\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "nothing-to-recover",
+      rollbackPath: null,
+      reason: null
+    });
+    const installed = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(installed.prepare("SELECT value FROM sample").get()).toEqual({ value: "installed" });
+    } finally { installed.close(); }
+    const retained = new DatabaseSync(rollbackPath, { readOnly: true });
+    try {
+      expect(retained.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { retained.close(); }
+    await expect(fs.access(orphanJournalTemp)).rejects.toThrow();
+  });
+
 });

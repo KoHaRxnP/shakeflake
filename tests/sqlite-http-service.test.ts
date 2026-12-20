@@ -439,7 +439,7 @@ describe("SqliteHttpAuditHeadService", () => {
         stagedPath,
         rollbackPath,
         hadPreviousTarget: true,
-        phase: "previous-moved",
+        phase: "prepared",
         manifest
       }));
       await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "rolled-back" });
@@ -451,6 +451,58 @@ describe("SqliteHttpAuditHeadService", () => {
       await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
         status: "nothing-to-recover"
       });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("recognizes an installed backup before the installed journal phase is written", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-installed-window-"));
+    const source = new DatabaseSync(":memory:");
+    const prior = new DatabaseSync(join(directory, "rollback.sqlite"));
+    databases.push(source, prior);
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const journalPath = targetPath + ".restore-journal.json";
+    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
+    try {
+      source.exec("CREATE TABLE replacement (value TEXT NOT NULL)");
+      source.prepare("INSERT INTO replacement VALUES (?)").run("installed");
+      await backupSqliteDatabase(source, backupPath);
+      const manifest = await verifySqliteBackup(backupPath);
+      prior.exec("CREATE TABLE original (value TEXT NOT NULL)");
+      prior.prepare("INSERT INTO original VALUES (?)").run("retained");
+      prior.close();
+      renameSync(join(directory, "rollback.sqlite"), rollbackPath);
+      // Simulate stagedPath already atomically renamed into targetPath while
+      // the durable journal still says previous-moved.
+      const installed = new DatabaseSync(targetPath);
+      installed.exec("CREATE TABLE replacement (value TEXT NOT NULL)");
+      installed.prepare("INSERT INTO replacement VALUES (?)").run("installed");
+      installed.close();
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "previous-moved",
+        manifest
+      }));
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "completed",
+        targetPath,
+        rollbackPath
+      });
+      const restored = new DatabaseSync(targetPath, { readOnly: true });
+      expect(restored.prepare("SELECT value FROM replacement").get()).toEqual({ value: "installed" });
+      restored.close();
+      expect(existsSync(rollbackPath)).toBe(true);
+      expect(existsSync(journalPath)).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

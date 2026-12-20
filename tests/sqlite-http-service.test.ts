@@ -316,6 +316,7 @@ describe("SqliteHttpAuditHeadService", () => {
 
       const result = await backupSqliteDatabase(sourceDb, backupPath);
       expect(result.integrity).toBe("ok");
+      expect(["file-and-directory-synced", "file-synced-directory-sync-unsupported"]).toContain(result.durability);
       expect(result.pagesCopied).toBeGreaterThan(0);
       expect(result.sha256).toMatch(/^[a-f0-9]{64}$/);
       expect(result.manifestPath).toBe(backupPath + ".manifest.json");

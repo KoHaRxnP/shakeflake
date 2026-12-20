@@ -38,6 +38,8 @@ describe("SQLite backup generation retention", () => {
 
     const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
     expect(remaining.map(item => item.generationId)).toEqual([third.generationId]);
+    const directoryEntries = await import("node:fs/promises").then(fs => fs.readdir(directory!));
+    expect(directoryEntries.some(name => name.includes(".backup-") || name.includes(".tmp-"))).toBe(false);
     await expect(readFile(first.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(first.manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(second.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });

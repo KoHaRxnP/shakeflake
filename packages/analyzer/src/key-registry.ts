@@ -1165,3 +1165,167 @@ export async function verifyVerificationKeyRegistryAuditLog(
     issues: result.issues
   });
 }
+
+
+export interface RegistryAuditAuthorityVerification extends VerificationKeyRegistryAuditLogVerification {
+  readonly failedSignerKeyId?: string;
+  readonly trust?: KeyTrustEvaluation;
+}
+
+/** Verify an audit log whose checkpoints may be signed by different trusted authorities. */
+export async function verifyVerificationKeyRegistryAuditLogWithRegistry(
+  log: VerificationKeyRegistryAuditLog,
+  authorityRegistry: VerificationKeyRegistry,
+  policy: VerificationTrustPolicy = {},
+  options: {
+    readonly expectedHeadCheckpointDigest?: string;
+    readonly evaluateSignerAtCheckpointTime?: boolean;
+  } = {}
+): Promise<RegistryAuditAuthorityVerification> {
+  validateAuditLogShape(log);
+  if (log.entries.length === 0) {
+    return Object.freeze({
+      status: "empty", entryCount: 0, verifiedEntryCount: 0,
+      headCheckpointDigest: null, issues: Object.freeze(["Audit log is empty."])
+    });
+  }
+  const snapshots = await Promise.all(log.entries.map(entry => deserializeVerificationKeyRegistry(entry.registry)));
+  const issues: string[] = [];
+  let previousDigest: string | null = null;
+  let previousTime = Number.NEGATIVE_INFINITY;
+  let previousHistory: readonly KeyRegistryEvent[] = [];
+  let headCheckpointDigest: string | null = null;
+  let verifiedEntryCount = 0;
+  for (let index = 0; index < log.entries.length; index++) {
+    const { checkpoint } = log.entries[index]!;
+    const snapshot = snapshots[index]!;
+    validateCheckpointShape(checkpoint);
+    const record = authorityRegistry.get(checkpoint.signerKeyId);
+    const fail = (
+      status: RegistryAuditAuthorityVerification["status"],
+      message: string,
+      trust?: KeyTrustEvaluation
+    ): RegistryAuditAuthorityVerification => {
+      issues.push(message);
+      return Object.freeze({
+        status, entryCount: log.entries.length, verifiedEntryCount,
+        headCheckpointDigest, issues: Object.freeze([...issues]),
+        failedSignerKeyId: checkpoint.signerKeyId,
+        ...(trust ? { trust } : {})
+      });
+    };
+    if (!record) return fail("unknown-key", `Checkpoint ${index} references unknown authority key '${checkpoint.signerKeyId}'.`);
+    const trust = evaluateVerificationKeyTrust(record, options.evaluateSignerAtCheckpointTime
+      ? { ...policy, evaluatedAt: checkpoint.createdAt }
+      : policy);
+    if (!record.purposes.includes("registry-checkpoint-signing")) {
+      return fail("wrong-purpose", `Authority key '${checkpoint.signerKeyId}' lacks registry-checkpoint-signing purpose.`, trust);
+    }
+    if (trust.status === "revoked") return fail("revoked-key", `Authority key '${checkpoint.signerKeyId}' is revoked.`, trust);
+    if (trust.status === "not-yet-valid" || trust.status === "expired") {
+      return fail("outside-validity", `Authority key '${checkpoint.signerKeyId}' is outside its validity window.`, trust);
+    }
+    if (trust.status === "untrusted") return fail("untrusted-key", `Authority key '${checkpoint.signerKeyId}' is untrusted.`, trust);
+    if (trust.status === "unknown" && policy.requireTrusted !== false) {
+      return fail("trust-unknown", `Authority key '${checkpoint.signerKeyId}' has unknown trust.`, trust);
+    }
+    const signatureValid = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" }, record.publicKey,
+      base64UrlDecode(checkpoint.signature), new TextEncoder().encode(checkpointPayload(checkpoint))
+    );
+    if (!signatureValid) return fail("invalid-signature", `Checkpoint ${index} has an invalid signature.`, trust);
+    const digest = await digestText(checkpointDigestPayload(checkpoint));
+    if (checkpoint.previousCheckpointDigest !== previousDigest ||
+        Date.parse(checkpoint.createdAt) < previousTime) {
+      return fail("chain-mismatch", `Checkpoint ${index} breaks chain continuity or chronology.`, trust);
+    }
+    const snapshotDigest = await digestText(await serializeVerificationKeyRegistry(snapshot));
+    if (checkpoint.registryDigest !== snapshotDigest ||
+        checkpoint.historyCount !== snapshot.history().length) {
+      return fail("registry-mismatch", `Checkpoint ${index} does not describe its stored registry snapshot.`, trust);
+    }
+    const history = snapshot.history();
+    if (history.length < previousHistory.length ||
+        previousHistory.some((event, eventIndex) => {
+          const current = history[eventIndex]!;
+          return event.type !== current.type || event.keyId !== current.keyId ||
+            event.replacementKeyId !== current.replacementKeyId ||
+            event.occurredAt !== current.occurredAt || event.reason !== current.reason;
+        })) {
+      return fail("history-regression", `Checkpoint ${index} rewrites or removes prior lifecycle history.`, trust);
+    }
+    const historyCheck = verifyVerificationKeyRegistryHistory(snapshot);
+    if (historyCheck.status !== "valid") {
+      issues.push(...historyCheck.issues.map(issue => `Checkpoint ${index}: ${issue}`));
+      return Object.freeze({
+        status: "history-mismatch", entryCount: log.entries.length, verifiedEntryCount,
+        headCheckpointDigest, issues: Object.freeze([...issues]),
+        failedSignerKeyId: checkpoint.signerKeyId, trust
+      });
+    }
+    previousHistory = history;
+    previousDigest = digest;
+    previousTime = Date.parse(checkpoint.createdAt);
+    headCheckpointDigest = digest;
+    verifiedEntryCount++;
+  }
+  if (options.expectedHeadCheckpointDigest !== undefined &&
+      headCheckpointDigest !== options.expectedHeadCheckpointDigest) {
+    issues.push("The verified audit-log head differs from the independently pinned digest.");
+    return Object.freeze({
+      status: "chain-mismatch", entryCount: log.entries.length, verifiedEntryCount,
+      headCheckpointDigest, issues: Object.freeze(issues)
+    });
+  }
+  return Object.freeze({
+    status: "valid", entryCount: log.entries.length, verifiedEntryCount,
+    headCheckpointDigest, issues: Object.freeze([])
+  });
+}
+
+/** Create a multi-authority audit log from a genesis checkpoint. */
+export async function createVerificationKeyRegistryAuditLogWithRegistry(
+  checkpoint: SignedVerificationKeyRegistryCheckpoint,
+  registry: VerificationKeyRegistry,
+  authorityRegistry: VerificationKeyRegistry,
+  policy: VerificationTrustPolicy = {},
+  options: { readonly evaluateSignerAtCheckpointTime?: boolean } = {}
+): Promise<VerificationKeyRegistryAuditLog> {
+  const log = freezeAuditLog([{ checkpoint, registry: await serializeVerificationKeyRegistry(registry) }]);
+  const result = await verifyVerificationKeyRegistryAuditLogWithRegistry(log, authorityRegistry, policy, options);
+  if (result.status !== "valid") throw new Error("Genesis checkpoint does not verify against the authority registry and subject snapshot.");
+  return log;
+}
+
+/** Append a checkpoint signed by any eligible key in the authority registry. */
+export async function appendVerificationKeyRegistryAuditLogWithRegistry(
+  log: VerificationKeyRegistryAuditLog,
+  checkpoint: SignedVerificationKeyRegistryCheckpoint,
+  registry: VerificationKeyRegistry,
+  authorityRegistry: VerificationKeyRegistry,
+  policy: VerificationTrustPolicy = {},
+  options: {
+    readonly expectedHeadCheckpointDigest?: string;
+    readonly evaluateSignerAtCheckpointTime?: boolean;
+  } = {}
+): Promise<VerificationKeyRegistryAuditLog> {
+  const current = await verifyVerificationKeyRegistryAuditLogWithRegistry(
+    log, authorityRegistry, policy, options.expectedHeadCheckpointDigest === undefined
+      ? { evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+      : { expectedHeadCheckpointDigest: options.expectedHeadCheckpointDigest,
+          evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+  );
+  if (current.status !== "valid" || !current.headCheckpointDigest) {
+    throw new Error("Cannot append to an invalid or unpinned registry audit log.");
+  }
+  const next = freezeAuditLog([
+    ...log.entries,
+    { checkpoint, registry: await serializeVerificationKeyRegistry(registry) }
+  ]);
+  const verified = await verifyVerificationKeyRegistryAuditLogWithRegistry(
+    next, authorityRegistry, policy,
+    { expectedHeadCheckpointDigest: undefined, evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+  );
+  if (verified.status !== "valid") throw new Error("New checkpoint does not validly extend the multi-authority audit log.");
+  return next;
+}

@@ -901,6 +901,8 @@ describe("inventory sequence analysis", () => {
         purposes: ["registry-checkpoint-signing"], trust: "trusted" },
       { rotatedAt: "2026-12-20T08:30:00.000Z", reason: "Scheduled authority rotation" }
     );
+    const secondResult = await verifyVerificationKeyRegistryCheckpoint(second, nextSubject, authorityB.publicKey);
+    if (secondResult.status !== "valid") throw new Error("Expected second authority checkpoint.");
     const third = await createVerificationKeyRegistryCheckpoint(
       nextSubject, nextAuthorityKeys.privateKey, "authority-a2",
       { createdAt: "2026-12-20T10:00:00.000Z", previousCheckpointDigest: secondResult.checkpointDigest }
@@ -1031,7 +1033,7 @@ describe("inventory sequence analysis", () => {
       verifyRegistryAuditHeadReceiptsAgainstLog, serializeRegistryAuditHeadReceipt,
       deserializeRegistryAuditHeadReceipt,
       serializeVerificationKeyRegistryAuditLog, deserializeVerificationKeyRegistryAuditLog,
-      rotateVerificationKey
+      rotateVerificationKey, revokeVerificationKey
     } = await import("../packages/analyzer/src/key-registry.js");
     const authorityA = await crypto.subtle.generateKey(
       { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]

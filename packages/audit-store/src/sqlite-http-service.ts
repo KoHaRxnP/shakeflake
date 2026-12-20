@@ -161,6 +161,8 @@ export class SqliteHttpAuditHeadService {
         created_at TEXT NOT NULL,
         PRIMARY KEY (principal_id, log_id, idempotency_key)
       );
+      CREATE INDEX IF NOT EXISTS shakeflake_http_audit_idempotency_created_at
+        ON shakeflake_http_audit_idempotency(created_at);
     `);
   }
 

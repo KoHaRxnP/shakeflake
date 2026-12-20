@@ -562,6 +562,9 @@ describe("SqliteHttpAuditHeadService", () => {
       expect(readdirSync(directory).sort()).toEqual(before);
       expect(existsSync(journalPath)).toBe(true);
 
+      // Invalid journal state is intentionally left untouched by inspection;
+      // the operator must resolve it before any restore operation.
+      rmSync(journalPath);
       await expect(manager.restoreGeneration("not-a-generation", targetPath))
         .rejects.toThrow(/does not exist/);
       await expect(manager.restoreGeneration(generation.generationId, targetPath))

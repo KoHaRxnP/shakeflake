@@ -94,3 +94,8 @@ Rotation is serialized by a cooperative directory/prefix lock. `listSqliteBackup
 
 `restoreGeneration(generationId, targetPath)` requires an exact verified generation ID and never chooses a backup automatically. `recover(targetPath)` explicitly reconciles an interrupted restore; inspection never performs recovery. Generation selection is protected from concurrent retention, while target restore/recovery uses a separate target lock. Stale locks require out-of-band confirmation that all cooperating processes are stopped before the explicit stale-lock release API is used.
 
+
+
+### Retained rollback file inventory
+
+When `inspect(targetPath)` receives a target, its `rollbackFiles` field lists matching retained rollback databases. Each candidate is checked with SQLite `quick_check(1)`; valid candidates also receive a freshly computed SHA-256 digest and byte size. This is a read-only, point-in-time inventory. The digest is an observation, not a previously anchored expected value, and SQLite integrity does not prove that a candidate is the historically correct prior database. Invalid candidates are reported and preserved. No rollback file is automatically restored or deleted.

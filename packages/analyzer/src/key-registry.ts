@@ -944,8 +944,14 @@ export async function verifyVerificationKeyRegistryCheckpointChainAgainstSnapsho
       });
     }
     if (history.length < previousHistory.length ||
-        previousHistory.some((event, eventIndex) =>
-          JSON.stringify(event) !== JSON.stringify(history[eventIndex]))) {
+        previousHistory.some((event, eventIndex) => {
+          const current = history[eventIndex]!;
+          return event.type !== current.type ||
+            event.keyId !== current.keyId ||
+            event.replacementKeyId !== current.replacementKeyId ||
+            event.occurredAt !== current.occurredAt ||
+            event.reason !== current.reason;
+        })) {
       issues.push(`Checkpoint ${index} removes or rewrites an earlier lifecycle event.`);
       return Object.freeze({
         status: "history-regression", checkpointCount: checkpoints.length,

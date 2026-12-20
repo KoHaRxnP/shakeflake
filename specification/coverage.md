@@ -94,3 +94,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Multi-authority registry audit logs | Initial implementation | Adds authority-registry-backed audit-log creation, append, and verification. Different checkpoints may be signed by different keys with the dedicated checkpoint-signing purpose; each signer is checked against the caller-maintained authority registry and trust policy. Optional checkpoint-time trust evaluation supports historical verification across key rotation, but uses signer-asserted checkpoint timestamps rather than trusted timestamping. The original single-key API remains available. |
+
+
+| Audit-log compare-and-swap append | Initial implementation | Adds a strict multi-authority append API requiring the independently observed checkpoint head digest and entry count. It rejects stale snapshots and checkpoints that do not extend the expected head, and detects duplicate checkpoint digests during verification. This is an optimistic concurrency guard only: callers must still atomically compare-and-swap the durable stored log; the library cannot prevent races between separate processes or detect rollback without an independently retained head. |

@@ -16,7 +16,7 @@ export interface SqliteBackupGenerationResult extends SqliteBackupResult {
 }
 
 const SAFE_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
-const GENERATION_SUFFIX = /^(.+)-(\d{8}T\d{6}Z)-([a-f0-9-]{36})\.sqlite$/;
+const GENERATION_SUFFIX = /^(.+)-(\d{8}T\d{9}Z)-([a-f0-9-]{36})\.sqlite$/;
 
 /**
  * Create and verify a uniquely named backup generation before applying optional
@@ -39,7 +39,7 @@ export async function createSqliteBackupGeneration(
   }
 
   await mkdir(directoryPath, { recursive: true });
-  const timestamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const timestamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.(\d{3})/, "$1");
   const generationId = prefix + "-" + timestamp + "-" + randomUUID();
   const destinationPath = join(directoryPath, generationId + ".sqlite");
   const manifestPath = destinationPath + ".manifest.json";

@@ -130,4 +130,35 @@ describe("SQLite external append journal", () => {
       operationId: candidate.operationId
     });
   });
+  it("treats semantically identical candidates as idempotent regardless of property order", async () => {
+    const db = new DatabaseSync(":memory:");
+    store = new SqliteRegistryAuditStore(db);
+    const journal = new SqliteExternalAuditAppendJournal(db);
+    const first = genesisCandidate();
+    await journal.stage(first);
+    const reordered: PendingExternalAuditAppend = {
+      state: {
+        updatedAt: first.state.updatedAt,
+        serializedReceipts: first.state.serializedReceipts,
+        serializedLog: first.state.serializedLog,
+        receiptHeadDigest: first.state.receiptHeadDigest,
+        checkpointHeadDigest: first.state.checkpointHeadDigest,
+        entryCount: first.state.entryCount,
+        revision: first.state.revision,
+        logId: first.state.logId
+      },
+      replacement: {
+        receiptHeadDigest: first.replacement.receiptHeadDigest,
+        checkpointHeadDigest: first.replacement.checkpointHeadDigest,
+        entryCount: first.replacement.entryCount,
+        logId: first.replacement.logId
+      },
+      expected: null,
+      operationId: first.operationId
+    };
+    const anchor = memoryAnchor(first.replacement);
+    await expect(commitExternalAnchoredAppend(journal, anchor, reordered)).resolves.toBeUndefined();
+    expect(store.read(first.state.logId)).toMatchObject({ revision: 1, entryCount: 1 });
+  });
+
 });

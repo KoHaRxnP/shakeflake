@@ -97,3 +97,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Audit-log compare-and-swap append | Initial implementation | Adds a strict multi-authority append API requiring the independently observed checkpoint head digest and entry count. It rejects stale snapshots and checkpoints that do not extend the expected head, and detects duplicate checkpoint digests during verification. This is an optimistic concurrency guard only: callers must still atomically compare-and-swap the durable stored log; the library cannot prevent races between separate processes or detect rollback without an independently retained head. |
+
+
+| Independently signed audit-head receipts | Initial implementation | Adds signed, sequenced head receipts bound to a stable caller-supplied log ID, entry count, checkpoint digest, signer key, and predecessor receipt digest. Receipt-chain verification checks signatures, authority purpose/trust, sequence continuity, chronology, and an optional independently pinned receipt digest; a log-binding verifier confirms the latest receipt describes the supplied audit log. Receipts detect rollback only when the latest receipt digest is retained outside the log in an independent trust domain. Atomic compare-and-swap of the external receipt pointer remains the storage adapter's responsibility. |

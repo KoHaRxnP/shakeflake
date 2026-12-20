@@ -116,4 +116,43 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(snapshot.rollbackFiles?.[0]?.status).toBe("invalid");
     expect(await fs.readFile(corruptPath, "utf8")).toBe("not sqlite");
   });
+  it("explicitly rolls back an exact retained file and preserves both states", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const backupDirectory = join(directory, "backups");
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('restored');");
+    const generation = await createSqliteBackupGeneration(source, backupDirectory, { prefix: "test" });
+    const targetPath = join(directory, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+    const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "test" });
+    const firstRestore = await manager.restoreGeneration(generation.generationId, targetPath);
+    expect(firstRestore.rollbackPath).not.toBeNull();
+    const originalRollbackPath = firstRestore.rollbackPath!;
+    const originalBytes = await import("node:fs/promises").then(fs => fs.readFile(originalRollbackPath));
+
+    const rollbackResult = await manager.rollback(targetPath, originalRollbackPath);
+    source.close();
+    expect(rollbackResult.integrity).toBe("ok");
+    expect(rollbackResult.rollbackPath).not.toBeNull();
+    expect(await import("node:fs/promises").then(fs => fs.readFile(originalRollbackPath))).toEqual(originalBytes);
+
+    const restoredTarget = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(restoredTarget.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { restoredTarget.close(); }
+
+    const snapshot = await manager.inspect(targetPath);
+    expect(snapshot.rollbackFiles?.map(file => file.path)).toContain(originalRollbackPath);
+    expect(snapshot.rollbackFiles?.some(file => file.path === rollbackResult.rollbackPath && file.status === "valid")).toBe(true);
+  });
+
+  it("rejects a rollback path that is not an exact target-bound generated file", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.rollback(join(directory, "target.sqlite"), join(directory, "other.sqlite")))
+      .rejects.toThrow(/exact rollback file/);
+  });
+
 });

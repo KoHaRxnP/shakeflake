@@ -217,7 +217,7 @@ async function writeRestoreJournal(
       // link() publishes the fully synced file atomically without replacing an
       // existing journal. This closes the exists-then-rename overwrite race.
       await link(temporary, path);
-      await unlink(temporary);
+      try { await unlink(temporary); } catch { /* published journal is authoritative; temp is an orphan */ }
     } else {
       await rename(temporary, path);
     }
@@ -594,8 +594,10 @@ async function restoreSqliteBackupUnlocked(
       phase: "prepared",
       manifest
     });
-    await writeRestoreJournal(journalPath, journal, { createOnly: true });
+    // From this point onward, preserve staging even if publication reports
+    // an error: the journal may already have been linked into place.
     journalWritten = true;
+    await writeRestoreJournal(journalPath, journal, { createOnly: true });
 
     if (hadPreviousTarget) {
       await rename(target, rollbackPath);

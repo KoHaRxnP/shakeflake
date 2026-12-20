@@ -81,8 +81,12 @@ async function createSqliteBackupGenerationUnlocked(
     const failures: unknown[] = [];
     for (const generation of obsolete) {
       try {
-        await unlink(generation.path + ".manifest.json");
+        // Remove the database first. If this fails, its verification manifest
+        // remains beside the intact backup. If manifest removal fails afterward,
+        // only an orphan sidecar remains; it cannot make a missing database look
+        // like a usable generation.
         await unlink(generation.path);
+        await unlink(generation.path + ".manifest.json");
         removedGenerations.push(generation.name);
       } catch (error) {
         failures.push(error);

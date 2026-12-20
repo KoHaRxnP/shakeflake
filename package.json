@@ -5,7 +5,7 @@
   "description": "A structured phonetic transcription processing toolkit for IPA and extIPA.",
   "packageManager": "pnpm@10.0.0",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.16.0"
   },
   "scripts": {
     "test": "vitest run",

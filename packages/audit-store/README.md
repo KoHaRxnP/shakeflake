@@ -107,3 +107,6 @@ When `inspect(targetPath)` receives a target, its `rollbackFiles` field lists ma
 
 
 Rollback candidates are checked with `lstat` at operation time and must be regular files; a symlink with a matching filename is rejected. This narrows filesystem-object substitution but does not prevent a non-cooperating process from modifying a regular file concurrently; deployments must keep rollback storage quiescent during operations.
+
+
+Interrupted rollback operations can leave their uniquely named temporary digest manifest if the process exits before the ordinary `finally` cleanup. Explicit restore recovery removes only matching UUID temporary manifests after establishing that no journal exists or after safely reconciling a journal. Unrelated files and invalidly named candidates are left untouched.

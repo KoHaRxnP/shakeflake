@@ -997,7 +997,7 @@ export interface VerificationKeyRegistryAuditLog {
   readonly entries: readonly VerificationKeyRegistryAuditEntry[];
 }
 export interface VerificationKeyRegistryAuditLogVerification {
-  readonly status: "valid" | "empty" | "invalid-signature" | "chain-mismatch" | "registry-mismatch" | "history-regression" | "history-mismatch" | "snapshot-count-mismatch";
+  readonly status: "valid" | "empty" | "invalid-signature" | "chain-mismatch" | "registry-mismatch" | "history-regression" | "history-mismatch" | "snapshot-count-mismatch" | "unknown-key" | "untrusted-key" | "revoked-key" | "outside-validity" | "trust-unknown" | "wrong-purpose" | "authority-registry-invalid";
   readonly entryCount: number;
   readonly verifiedEntryCount: number;
   readonly headCheckpointDigest: string | null;
@@ -1146,6 +1146,14 @@ export async function verifyVerificationKeyRegistryAuditLog(
   options: { readonly expectedHeadCheckpointDigest?: string } = {}
 ): Promise<VerificationKeyRegistryAuditLogVerification> {
   validateAuditLogShape(log);
+  const authorityHistory = verifyVerificationKeyRegistryHistory(authorityRegistry);
+  if (authorityHistory.status !== "valid") {
+    return Object.freeze({
+      status: "authority-registry-invalid", entryCount: log.entries.length,
+      verifiedEntryCount: 0, headCheckpointDigest: null,
+      issues: Object.freeze(authorityHistory.issues.map(issue => `Authority registry: ${issue}`))
+    });
+  }
   if (log.entries.length === 0) {
     return Object.freeze({
       status: "empty", entryCount: 0, verifiedEntryCount: 0,

@@ -68,6 +68,10 @@ export async function commitExternalAnchoredAppend(
   candidate: PendingExternalAuditAppend
 ): Promise<void> {
   validateCandidate(candidate);
+  const pending = await journal.getPending(candidate.replacement.logId);
+  if (pending && JSON.stringify(pending) !== JSON.stringify(candidate)) {
+    throw new ExternalAuditAppendError("A different append is already pending for this log; resume or reconcile it first.");
+  }
   await journal.stage(candidate);
   const current = await anchor.read(candidate.replacement.logId);
   if (sameHead(current, candidate.replacement)) {

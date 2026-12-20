@@ -4,6 +4,7 @@ import { access, copyFile, open, readFile, readdir, rename, unlink, writeFile } 
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 
 export interface SqliteBackupManifest {
   readonly format: "shakeflake-sqlite-backup";
@@ -285,7 +286,7 @@ export interface SqliteBackupRestoreRecoveryResult {
  * Reconcile an interrupted restore using its durable sidecar journal.
  * Does not delete a retained rollback database.
  */
-export async function recoverSqliteBackupRestore(
+async function recoverSqliteBackupRestoreUnlocked(
   targetPath: string
 ): Promise<SqliteBackupRestoreRecoveryResult> {
   assertPath(targetPath, "targetPath");
@@ -410,6 +411,16 @@ export async function recoverSqliteBackupRestore(
   });
 }
 
+export function recoverSqliteBackupRestore(
+  targetPath: string
+): Promise<SqliteBackupRestoreRecoveryResult> {
+  assertPath(targetPath, "targetPath");
+  const target = resolve(targetPath);
+  return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", () =>
+    recoverSqliteBackupRestoreUnlocked(target)
+  );
+}
+
 export interface SqliteBackupRestoreState {
   readonly status: "none" | "valid" | "invalid";
   readonly targetPath: string;
@@ -478,7 +489,7 @@ export interface SqliteBackupRestoreResult {
  * unsupported by the host filesystem, so universal power-loss durability is
  * not guaranteed.
  */
-export async function restoreSqliteBackup(
+async function restoreSqliteBackupUnlocked(
   backupPath: string,
   targetPath: string,
   manifestPath = backupPath + ".manifest.json"
@@ -577,4 +588,17 @@ export async function restoreSqliteBackup(
       try { await unlink(stagedPath); } catch { /* staged file may already have been renamed */ }
     }
   }
+}
+
+/** Restore under an exclusive target-specific filesystem lock. */
+export function restoreSqliteBackup(
+  backupPath: string,
+  targetPath: string,
+  manifestPath = backupPath + ".manifest.json"
+): Promise<SqliteBackupRestoreResult> {
+  assertPath(targetPath, "targetPath");
+  const target = resolve(targetPath);
+  return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", () =>
+    restoreSqliteBackupUnlocked(backupPath, target, manifestPath)
+  );
 }

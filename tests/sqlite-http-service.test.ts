@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -120,6 +121,63 @@ describe("SqliteHttpAuditHeadService", () => {
     } finally {
       firstDb?.close();
       secondDb?.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("recovers atomically after a writer process is killed mid-transaction", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-http-crash-"));
+    const path = join(directory, "audit.sqlite");
+    const script = String.raw`
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec("PRAGMA synchronous = FULL");
+      db.exec("CREATE TABLE IF NOT EXISTS shakeflake_http_audit_heads (log_id TEXT PRIMARY KEY, entry_count INTEGER NOT NULL, checkpoint_head_digest TEXT NOT NULL, receipt_head_digest TEXT NOT NULL, updated_at TEXT NOT NULL)");
+      db.exec("CREATE TABLE IF NOT EXISTS shakeflake_http_audit_idempotency (principal_id TEXT NOT NULL, log_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, body_digest TEXT NOT NULL, response_status INTEGER NOT NULL, response_body TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (principal_id, log_id, idempotency_key))");
+      db.exec("BEGIN IMMEDIATE");
+      db.prepare("INSERT INTO shakeflake_http_audit_heads VALUES (?, ?, ?, ?, ?)").run("crash-window", 1, "a".repeat(64), "b".repeat(64), new Date().toISOString());
+      process.stdout.write("transaction-open\\n");
+      setInterval(() => {}, 1000);
+    `;
+    const child = spawn(process.execPath, ["-e", script, path], {
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let output = "";
+        const timeout = setTimeout(() => reject(new Error("child did not open transaction")), 10_000);
+        child.stdout.setEncoding("utf8");
+        child.stdout.on("data", chunk => {
+          output += chunk;
+          if (output.includes("transaction-open")) {
+            clearTimeout(timeout);
+            resolve();
+          }
+        });
+        child.once("error", error => {
+          clearTimeout(timeout);
+          reject(error);
+        });
+        child.once("exit", code => {
+          if (!output.includes("transaction-open")) {
+            clearTimeout(timeout);
+            reject(new Error("child exited before opening transaction: " + code));
+          }
+        });
+      });
+      child.kill("SIGKILL");
+      await new Promise<void>(resolve => child.once("close", () => resolve()));
+
+      const db = new DatabaseSync(path);
+      databases.push(db);
+      const service = new SqliteHttpAuditHeadService(db, {
+        authorize: () => ({ status: "authorized", principalId: "recovery-check" })
+      });
+      expect((await service.handle(request("crash-window"))).status).toBe(404);
+      expect(db.prepare("SELECT COUNT(*) AS count FROM shakeflake_http_audit_idempotency").get())
+        .toMatchObject({ count: 0 });
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       rmSync(directory, { recursive: true, force: true });
     }
   });

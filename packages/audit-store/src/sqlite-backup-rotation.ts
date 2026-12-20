@@ -66,17 +66,23 @@ async function createSqliteBackupGenerationUnlocked(
       return match?.[1] === prefix ? [name] : [];
     }).sort((a, b) => b.localeCompare(a));
 
-    const verified: Array<{ name: string; path: string }> = [];
+    const verified: Array<{ name: string; path: string; manifest: Awaited<ReturnType<typeof verifySqliteBackup>>; mtimeNs: bigint }> = [];
     for (const name of candidates) {
       const path = join(directoryPath, name);
       try {
-        await verifySqliteBackup(path, path + ".manifest.json");
-        verified.push({ name, path });
+        const manifest = await verifySqliteBackup(path, path + ".manifest.json");
+        const fileInfo = await stat(path, { bigint: true });
+        verified.push({ name, path, manifest, mtimeNs: fileInfo.mtimeNs });
       } catch {
         // Preserve corrupt, incomplete, or unmanifested generations for inspection.
       }
     }
 
+    // Manifest creation time is the primary ordering signal. Filesystem mtime
+    // breaks same-millisecond ties for generations created in rapid succession;
+    // the ID is a final deterministic fallback if the filesystem clock ties too.
+    verified.sort((a, b) => b.manifest.createdAt.localeCompare(a.manifest.createdAt)
+      || (a.mtimeNs === b.mtimeNs ? b.name.localeCompare(a.name) : a.mtimeNs > b.mtimeNs ? -1 : 1));
     const obsolete = verified.slice(retain);
     const failures: unknown[] = [];
     for (const generation of obsolete) {
@@ -186,5 +192,12 @@ export async function listSqliteBackupGenerations(
       });
     }
   }));
+  inspections.sort((a, b) => {
+    if (a.status === "verified" && b.status === "verified" && a.manifest && b.manifest) {
+      return b.manifest.createdAt.localeCompare(a.manifest.createdAt)
+        || b.generationId.localeCompare(a.generationId);
+    }
+    return b.generationId.localeCompare(a.generationId);
+  });
   return Object.freeze(inspections);
 }

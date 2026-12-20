@@ -148,6 +148,21 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(snapshot.rollbackFiles?.some(file => file.path === rollbackResult.rollbackPath && file.status === "valid")).toBe(true);
   });
 
+  it("cleans an interrupted rollback manifest only after confirming no restore journal exists", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const targetPath = join(directory, "target.sqlite");
+    const manifestTemp = join(directory, ".target.sqlite.rollback-manifest-00000000-0000-4000-8000-000000000000.tmp");
+    const unrelated = join(directory, ".target.sqlite.rollback-manifest-not-a-uuid.tmp");
+    const fs = await import("node:fs/promises");
+    await fs.writeFile(manifestTemp, "orphan");
+    await fs.writeFile(unrelated, "keep");
+    const manager = new SqliteRecoveryManager(directory);
+    const result = await manager.recover(targetPath);
+    expect(result.status).toBe("nothing-to-recover");
+    await expect(fs.access(manifestTemp)).rejects.toThrow();
+    expect(await fs.readFile(unrelated, "utf8")).toBe("keep");
+  });
+
   it("rejects a symbolic link even when its name matches a rollback filename", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const actualPath = join(directory, "actual.sqlite");

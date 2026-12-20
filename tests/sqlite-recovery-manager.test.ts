@@ -379,4 +379,56 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(await fs.readFile(join(directory, preserved[0]!), "utf8")).toBe("unexpected target occupant");
   });
 
+
+  it("recognizes an installed replacement when the installed phase update was not published", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { createHash, randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const original = new DatabaseSync(rollbackPath);
+    original.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    original.close();
+    const installed = new DatabaseSync(targetPath);
+    installed.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('replacement');");
+    installed.close();
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: createHash("sha256").update(await fs.readFile(targetPath)).digest("hex")
+    };
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "completed",
+      rollbackPath,
+      reason: null
+    });
+    const recovered = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(recovered.prepare("SELECT value FROM sample").get()).toEqual({ value: "replacement" });
+    } finally { recovered.close(); }
+    const retained = new DatabaseSync(rollbackPath, { readOnly: true });
+    try {
+      expect(retained.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { retained.close(); }
+    await expect(fs.access(journalPath)).rejects.toThrow();
+    await expect(fs.access(stagedPath)).rejects.toThrow();
+  });
+
 });

@@ -148,6 +148,21 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(snapshot.rollbackFiles?.some(file => file.path === rollbackResult.rollbackPath && file.status === "valid")).toBe(true);
   });
 
+  it("rejects a symbolic link even when its name matches a rollback filename", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const actualPath = join(directory, "actual.sqlite");
+    const database = new DatabaseSync(actualPath);
+    database.exec("CREATE TABLE sample (value TEXT);");
+    database.close();
+    const targetPath = join(directory, "target.sqlite");
+    const linkPath = targetPath + ".rollback-00000000-0000-4000-8000-000000000000.sqlite";
+    const fs = await import("node:fs/promises");
+    await fs.symlink(actualPath, linkPath);
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.rollback(targetPath, linkPath)).rejects.toThrow(/regular file/);
+    expect((await fs.lstat(linkPath)).isSymbolicLink()).toBe(true);
+  });
+
   it("rejects a rollback path that is not an exact target-bound generated file", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const manager = new SqliteRecoveryManager(directory);

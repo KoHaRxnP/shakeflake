@@ -226,7 +226,7 @@ export async function releaseStaleSqliteFilesystemLock(options: {
     throw new TypeError("expectedOwnerToken must be a UUID lock token.");
   }
   if (confirmation !== "all-cooperating-processes-confirmed-stopped") {
-    throw new TypeError("Explicit confirmation that the lock all cooperating processes that may access this lock path are stopped is required.");
+    throw new TypeError("Explicit confirmation that all cooperating processes that may access this lock path are stopped is required.");
   }
 
   const absoluteLockPath = resolve(lockPath);

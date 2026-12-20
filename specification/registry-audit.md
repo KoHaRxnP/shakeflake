@@ -90,4 +90,17 @@ Every `ExternalAuditHeadCas` provider is required to implement the same observab
 - Concurrent writers using the same predecessor must have at most one successful CAS. Replaying a stale predecessor must not overwrite the newer head.
 - Providers must document their durability, consistency, availability, authentication, and rollback-resistance guarantees. Atomic CAS alone does not imply independent administrative control or rollback resistance.
 
-`tests/helpers/external-audit-head-cas-conformance.ts` provides a reusable Vitest behavioral suite. Each concrete provider should run it in its own test suite in addition to provider-specific persistence, failure-injection, and integration tests. The SQLite adapter runs this suite as well as its file-backed reopen and local-journal integration tests. No remote-service provider is claimed by this package.
+`tests/helpers/external-audit-head-cas-conformance.ts` provides a reusable Vitest behavioral suite. Each concrete provider should run it in its own test suite in addition to provider-specific persistence, failure-injection, and integration tests. The SQLite adapter runs this suite as well as its file-backed reopen and local-journal integration tests. The HTTP provider below is a client adapter only; the remote service implementation and its deployment guarantees remain the responsibility of the operator.
+
+
+### HTTP external head CAS provider
+
+`HttpExternalAuditHeadCas` implements the provider contract against a service with this versioned protocol:
+
+- `GET /v1/audit-heads/{logId}` returns `200 { "head": ... }` or `404` when no head exists.
+- `POST /v1/audit-heads/{logId}/compare-and-swap` accepts `{ "expected": head | null, "replacement": head }`. It returns `200` or `204` only after durable commit, and `409` only when the predecessor does not match.
+- The client sends a deterministic `Idempotency-Key` derived from the exact canonical request body. The service should persist idempotency outcomes and reject reuse of a key with a different body.
+- An optional access-token callback supplies a Bearer token for each request. Tokens are not stored by the adapter. Custom headers and a request timeout are configurable.
+- HTTPS is mandatory except for loopback addresses used in local development and tests.
+
+The server implementation is not included: deploying this adapter requires a separately operated service that enforces the CAS transaction, durable acknowledgements, authentication/authorization, per-log isolation, request validation, and idempotency-key semantics. A `409` is a normal concurrency conflict; transport errors, timeouts, and other HTTP failures reject. A timeout after a POST is ambiguous, so the client deliberately does not retry writes automatically. The caller must use `resumeExternalAuditAppend()` to read the current head and safely decide whether to finalize or retry. The HTTP adapter does not authenticate signed checkpoint/receipt payloads or establish rollback resistance by itself.

@@ -90,7 +90,7 @@ Every `ExternalAuditHeadCas` provider is required to implement the same observab
 - Concurrent writers using the same predecessor must have at most one successful CAS. Replaying a stale predecessor must not overwrite the newer head.
 - Providers must document their durability, consistency, availability, authentication, and rollback-resistance guarantees. Atomic CAS alone does not imply independent administrative control or rollback resistance.
 
-`tests/helpers/external-audit-head-cas-conformance.ts` provides a reusable Vitest behavioral suite. Each concrete provider should run it in its own test suite in addition to provider-specific persistence, failure-injection, and integration tests. The SQLite adapter runs this suite as well as its file-backed reopen and local-journal integration tests. The HTTP provider below is a client adapter only; the remote service implementation and its deployment guarantees remain the responsibility of the operator.
+`tests/helpers/external-audit-head-cas-conformance.ts` provides a reusable Vitest behavioral suite. Each concrete provider should run it in its own test suite in addition to provider-specific persistence, failure-injection, and integration tests. The SQLite adapter runs this suite as well as its file-backed reopen and local-journal integration tests. The HTTP client adapter is paired with a reference SQLite-backed Fetch handler and a Node.js HTTP server adapter described below. Deployment guarantees and identity-provider integration remain the responsibility of the operator.
 
 
 ### HTTP external head CAS provider
@@ -116,3 +116,16 @@ The service returns 204 only after SQLite commits the head and idempotency row. 
 
 
 The service sets `PRAGMA synchronous = FULL` on its supplied connection before creating tables, so SQLite requests a full synchronization before acknowledging committed writes. Actual durability still depends on the filesystem, storage hardware, and host environment. Idempotency outcomes are retained indefinitely by default; operators must not prune them earlier than the maximum retry/recovery horizon, or old ambiguous requests may no longer be safely replayable.
+
+
+### Node.js HTTP listener adapter
+
+`createNodeHttpAuditHeadServer(service, options)` bridges the Fetch handler to Node's `node:http` server. It returns a `Server` without calling `listen()`; the host controls binding, TLS termination, reverse-proxy trust, graceful shutdown, connection limits, and process lifecycle. The bridge converts incoming request streams to Fetch request bodies, filters hop-by-hop headers, forwards the handler's status and headers, and returns a generic non-disclosing 500 response if the handler or bridge fails. The optional error callback must not log authorization headers, bearer tokens, or other secrets. The default internal request origin is synthetic and is not derived from the untrusted Host header.
+
+The adapter is an HTTP transport bridge, not a TLS server. Production deployments must terminate TLS at a correctly configured trusted edge or use a separately managed HTTPS server. If a reverse proxy is used, its forwarded headers must not be trusted unless that proxy is explicitly within the deployment trust boundary.
+
+### Bearer authentication and authorization boundary
+
+`createBearerAuditHeadAuthorizer` composes two host-provided operations: `authenticate(token, request)` must validate the token's signature or opaque-token lookup, issuer, audience, expiry, and revocation; `authorize(principal, logId, action)` must enforce per-log read/write permissions. The helper does not issue tokens, parse JWTs, or implement cryptography. It passes only the authenticated principal ID to the SQLite service for idempotency scoping. Missing or invalid credentials map to 401, denied permissions map to 403, and exceptions from either identity provider propagate to the service's 503 unavailable response. The authorization callback runs before idempotency lookup, so revoked or newly unauthorized callers cannot replay prior outcomes.
+
+The HTTP route treats each decoded `logId` as a single path segment; identifiers containing `/` are rejected. Use opaque IDs or encode hierarchical identity into a slash-free stable identifier.

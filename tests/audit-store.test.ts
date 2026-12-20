@@ -51,7 +51,7 @@ describe("SQLite registry audit store", () => {
       entryCount: 2,
       checkpointHeadDigest: "c".repeat(64),
       receiptHeadDigest: "d".repeat(64),
-      serializedLog: "{\"format\":\"test-log-2\"}",
+      serializedLog: '{"format":"test-log-2"}',
       serializedReceipts: JSON.stringify(["receipt-1", "receipt-2"])
     };
     store.append(next);

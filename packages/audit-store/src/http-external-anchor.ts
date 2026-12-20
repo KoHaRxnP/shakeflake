@@ -100,6 +100,7 @@ export class HttpExternalAuditHeadCas implements ExternalAuditHeadCas, ExternalA
       throw new TypeError("External audit head service must use HTTPS (HTTP is allowed only for loopback tests).");
     }
     if (url.search || url.hash) throw new TypeError("baseUrl must not contain a query or fragment.");
+    if (url.username || url.password) throw new TypeError("baseUrl must not embed credentials.");
     url.pathname = url.pathname.replace(/\/+$/, "");
     this.#baseUrl = url;
     this.#getAccessToken = options.getAccessToken;

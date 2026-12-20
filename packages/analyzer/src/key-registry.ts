@@ -675,6 +675,25 @@ export async function verifyVerificationKeyRegistryCheckpointChain(
   for (let index = 0; index < checkpoints.length; index++) {
     const checkpoint = checkpoints[index]!;
     validateCheckpointShape(checkpoint);
+    const digest = await digestText(checkpointDigestPayload(checkpoint));
+    if (options.expectedSignerKeyId !== undefined && checkpoint.signerKeyId !== options.expectedSignerKeyId) {
+      issues.push(`Checkpoint ${index} has an unexpected signer key ID.`);
+      return Object.freeze({
+        status: "invalid-signature", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    const signatureValid = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" }, publicKey,
+      base64UrlDecode(checkpoint.signature), new TextEncoder().encode(checkpointPayload(checkpoint))
+    );
+    if (!signatureValid) {
+      issues.push(`Checkpoint ${index} has an invalid signature.`);
+      return Object.freeze({
+        status: "invalid-signature", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
     if (checkpoint.previousCheckpointDigest !== previousDigest) {
       issues.push(`Checkpoint ${index} does not link to the immediately preceding checkpoint.`);
       return Object.freeze({
@@ -690,29 +709,10 @@ export async function verifyVerificationKeyRegistryCheckpointChain(
         verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
       });
     }
-    if (options.expectedSignerKeyId !== undefined && checkpoint.signerKeyId !== options.expectedSignerKeyId) {
-      issues.push(`Checkpoint ${index} has an unexpected signer key ID.`);
-      return Object.freeze({
-        status: "invalid-signature", checkpointCount: checkpoints.length,
-        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
-      });
-    }
-    const digest = await digestText(checkpointDigestPayload(checkpoint));
     if (seen.has(digest)) {
       issues.push(`Checkpoint ${index} duplicates an earlier checkpoint.`);
       return Object.freeze({
         status: "chain-mismatch", checkpointCount: checkpoints.length,
-        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
-      });
-    }
-    const signatureValid = await crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" }, publicKey,
-      base64UrlDecode(checkpoint.signature), new TextEncoder().encode(checkpointPayload(checkpoint))
-    );
-    if (!signatureValid) {
-      issues.push(`Checkpoint ${index} has an invalid signature.`);
-      return Object.freeze({
-        status: "invalid-signature", checkpointCount: checkpoints.length,
         verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
       });
     }

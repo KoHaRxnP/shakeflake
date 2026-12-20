@@ -112,3 +112,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Durable SQLite external append journal | Initial implementation | Adds a SQLite-backed staging journal sharing the audit store connection. It atomically enforces one pending append per log, checks the active local predecessor, persists the full candidate with a SHA-256 corruption check, supports idempotent staging/finalization, and atomically commits the log/local head while recording completed operation IDs. Restart recovery is tested against a file-backed SQLite database. The external provider still must supply atomic CAS; local journaling does not create a distributed transaction or authenticate candidate signatures. |
+
+
+| SQLite external head CAS adapter | Initial implementation | Adds a second-database SQLite adapter with transactional `BEGIN IMMEDIATE` compare-and-swap, strict head transition validation, stale-predecessor rejection, concurrent-writer coverage, persistence across reopen, and end-to-end coordination with the local SQLite journal. This provides atomic CAS but is not independently rollback-resistant against an administrator who can replace the anchor database; production deployments need a separately controlled trust domain. |

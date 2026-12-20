@@ -1146,14 +1146,6 @@ export async function verifyVerificationKeyRegistryAuditLog(
   options: { readonly expectedHeadCheckpointDigest?: string } = {}
 ): Promise<VerificationKeyRegistryAuditLogVerification> {
   validateAuditLogShape(log);
-  const authorityHistory = verifyVerificationKeyRegistryHistory(authorityRegistry);
-  if (authorityHistory.status !== "valid") {
-    return Object.freeze({
-      status: "authority-registry-invalid", entryCount: log.entries.length,
-      verifiedEntryCount: 0, headCheckpointDigest: null,
-      issues: Object.freeze(authorityHistory.issues.map(issue => `Authority registry: ${issue}`))
-    });
-  }
   if (log.entries.length === 0) {
     return Object.freeze({
       status: "empty", entryCount: 0, verifiedEntryCount: 0,
@@ -1204,6 +1196,7 @@ export async function verifyVerificationKeyRegistryAuditLogWithRegistry(
   let previousHistory: readonly KeyRegistryEvent[] = [];
   let headCheckpointDigest: string | null = null;
   let verifiedEntryCount = 0;
+  const seenCheckpointDigests = new Set<string>();
   for (let index = 0; index < log.entries.length; index++) {
     const { checkpoint } = log.entries[index]!;
     const snapshot = snapshots[index]!;
@@ -1243,6 +1236,10 @@ export async function verifyVerificationKeyRegistryAuditLogWithRegistry(
     );
     if (!signatureValid) return fail("invalid-signature", `Checkpoint ${index} has an invalid signature.`, trust);
     const digest = await digestText(checkpointDigestPayload(checkpoint));
+    if (seenCheckpointDigests.has(digest)) {
+      return fail("chain-mismatch", `Checkpoint ${index} duplicates an earlier checkpoint.`, trust);
+    }
+    seenCheckpointDigests.add(digest);
     if (checkpoint.previousCheckpointDigest !== previousDigest ||
         Date.parse(checkpoint.createdAt) < previousTime) {
       return fail("chain-mismatch", `Checkpoint ${index} breaks chain continuity or chronology.`, trust);
@@ -1289,6 +1286,63 @@ export async function verifyVerificationKeyRegistryAuditLogWithRegistry(
     status: "valid", entryCount: log.entries.length, verifiedEntryCount,
     headCheckpointDigest, issues: Object.freeze([])
   });
+}
+
+/**
+ * A compare-and-swap append guard for multi-authority audit logs.
+ *
+ * The expected head and entry count must come from an independently observed
+ * storage version. This detects stale writers at the API boundary; the caller
+ * must still atomically compare-and-swap the persisted value in its database.
+ */
+export class RegistryAuditHeadConflictError extends Error {
+  readonly code = "REGISTRY_AUDIT_HEAD_CONFLICT";
+  constructor(message = "The registry audit log head changed since it was read.") {
+    super(message);
+    this.name = "RegistryAuditHeadConflictError";
+  }
+}
+
+export async function appendVerificationKeyRegistryAuditLogWithRegistryCAS(
+  log: VerificationKeyRegistryAuditLog,
+  expectedHeadCheckpointDigest: string,
+  expectedEntryCount: number,
+  checkpoint: SignedVerificationKeyRegistryCheckpoint,
+  registry: VerificationKeyRegistry,
+  authorityRegistry: VerificationKeyRegistry,
+  policy: VerificationTrustPolicy = {},
+  options: { readonly evaluateSignerAtCheckpointTime?: boolean } = {}
+): Promise<VerificationKeyRegistryAuditLog> {
+  if (!/^sha256:[0-9a-f]{64}$/.test(expectedHeadCheckpointDigest)) {
+    throw new TypeError("An independently observed SHA-256 head digest is required.");
+  }
+  if (!Number.isSafeInteger(expectedEntryCount) || expectedEntryCount < 1) {
+    throw new RangeError("Expected entry count must be a positive safe integer.");
+  }
+  validateAuditLogShape(log);
+  if (log.entries.length !== expectedEntryCount) {
+    throw new RegistryAuditHeadConflictError("The audit log entry count changed since it was read.");
+  }
+  const current = await verifyVerificationKeyRegistryAuditLogWithRegistry(
+    log, authorityRegistry, policy,
+    {
+      expectedHeadCheckpointDigest,
+      evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime
+    }
+  );
+  if (current.status !== "valid" || current.headCheckpointDigest !== expectedHeadCheckpointDigest) {
+    throw new RegistryAuditHeadConflictError("The audit log no longer matches the expected head.");
+  }
+  if (checkpoint.previousCheckpointDigest !== expectedHeadCheckpointDigest) {
+    throw new RegistryAuditHeadConflictError("The new checkpoint does not extend the expected head.");
+  }
+  return appendVerificationKeyRegistryAuditLogWithRegistry(
+    log, checkpoint, registry, authorityRegistry, policy,
+    {
+      expectedHeadCheckpointDigest,
+      evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime
+    }
+  );
 }
 
 /** Create a multi-authority audit log from a genesis checkpoint. */

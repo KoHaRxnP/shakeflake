@@ -868,3 +868,114 @@ export async function verifyVerificationKeyRegistryCheckpointChainWithRegistry(
     verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze([])
   });
 }
+
+
+export interface RegistryCheckpointSnapshotChainVerification {
+  readonly status: "valid" | "empty" | "snapshot-count-mismatch" | "invalid-signature" | "chain-mismatch" | "registry-mismatch" | "history-regression" | "history-mismatch";
+  readonly checkpointCount: number;
+  readonly verifiedCheckpointCount: number;
+  readonly headCheckpointDigest: string | null;
+  readonly issues: readonly string[];
+}
+
+/**
+ * Verify a checkpoint chain against the historical registry snapshots it claims
+ * to describe. Snapshots must be supplied in checkpoint order. Lifecycle history
+ * must be append-only across the supplied snapshots; this is a consistency check,
+ * not proof that the snapshots or history were independently retained.
+ */
+export async function verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
+  checkpoints: readonly SignedVerificationKeyRegistryCheckpoint[],
+  snapshots: readonly VerificationKeyRegistry[],
+  publicKey: CryptoKey,
+  options: { readonly expectedHeadCheckpointDigest?: string; readonly expectedSignerKeyId?: string } = {}
+): Promise<RegistryCheckpointSnapshotChainVerification> {
+  if (!Array.isArray(checkpoints) || !Array.isArray(snapshots)) {
+    throw new TypeError("Checkpoints and registry snapshots must be arrays.");
+  }
+  if (checkpoints.length === 0) {
+    return Object.freeze({
+      status: "empty", checkpointCount: 0, verifiedCheckpointCount: 0,
+      headCheckpointDigest: null, issues: Object.freeze(["Checkpoint chain is empty."])
+    });
+  }
+  if (checkpoints.length !== snapshots.length) {
+    return Object.freeze({
+      status: "snapshot-count-mismatch", checkpointCount: checkpoints.length,
+      verifiedCheckpointCount: 0, headCheckpointDigest: null,
+      issues: Object.freeze(["A historical registry snapshot is required for every checkpoint."])
+    });
+  }
+  const issues: string[] = [];
+  let previousHistory: readonly KeyRegistryEvent[] = [];
+  let previousDigest: string | null = null;
+  let verifiedCheckpointCount = 0;
+  let headCheckpointDigest: string | null = null;
+
+  for (let index = 0; index < checkpoints.length; index++) {
+    const checkpoint = checkpoints[index]!;
+    const snapshot = snapshots[index]!;
+    validateCheckpointShape(checkpoint);
+    if (options.expectedSignerKeyId !== undefined && checkpoint.signerKeyId !== options.expectedSignerKeyId) {
+      issues.push(`Checkpoint ${index} has an unexpected signer key ID.`);
+      return Object.freeze({
+        status: "invalid-signature", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    const verified = await verifyVerificationKeyRegistryCheckpoint(
+      checkpoint, snapshot, publicKey, { expectedPreviousCheckpointDigest: previousDigest }
+    );
+    if (verified.status === "invalid-signature") issues.push(`Checkpoint ${index} has an invalid signature.`);
+    else if (verified.status === "chain-mismatch") issues.push(`Checkpoint ${index} breaks predecessor continuity.`);
+    else if (verified.status === "registry-mismatch") issues.push(`Checkpoint ${index} does not match its corresponding historical registry snapshot.`);
+    if (verified.status !== "valid") {
+      return Object.freeze({
+        status: verified.status, checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    const history = snapshot.history();
+    if (history.length !== checkpoint.historyCount) {
+      issues.push(`Checkpoint ${index} history count differs from its snapshot.`);
+      return Object.freeze({
+        status: "history-mismatch", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    if (history.length < previousHistory.length ||
+        previousHistory.some((event, eventIndex) =>
+          JSON.stringify(event) !== JSON.stringify(history[eventIndex]))) {
+      issues.push(`Checkpoint ${index} removes or rewrites an earlier lifecycle event.`);
+      return Object.freeze({
+        status: "history-regression", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    const historyCheck = verifyVerificationKeyRegistryHistory(snapshot);
+    if (historyCheck.status !== "valid") {
+      issues.push(...historyCheck.issues.map(issue => `Checkpoint ${index}: ${issue}`));
+      return Object.freeze({
+        status: "history-mismatch", checkpointCount: checkpoints.length,
+        verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+      });
+    }
+    previousHistory = history;
+    previousDigest = verified.checkpointDigest;
+    headCheckpointDigest = verified.checkpointDigest;
+    verifiedCheckpointCount++;
+  }
+
+  if (options.expectedHeadCheckpointDigest !== undefined &&
+      headCheckpointDigest !== options.expectedHeadCheckpointDigest) {
+    issues.push("The verified chain head does not match the independently expected head digest.");
+    return Object.freeze({
+      status: "chain-mismatch", checkpointCount: checkpoints.length,
+      verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze(issues)
+    });
+  }
+  return Object.freeze({
+    status: "valid", checkpointCount: checkpoints.length,
+    verifiedCheckpointCount, headCheckpointDigest, issues: Object.freeze([])
+  });
+}

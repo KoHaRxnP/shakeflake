@@ -82,3 +82,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Registry checkpoint authority trust | Initial implementation | A separate caller-supplied authority registry can resolve each checkpoint signer ID, enforce the dedicated registry-checkpoint-signing purpose, evaluate trust/validity/revocation policy, and support signer rotation across a chain. The authority registry must be maintained in a distinct trust domain from the subject registry. The caller remains responsible for selecting the correct authority registry, independently pinning the chain head, and managing durable trust state. |
+
+
+| Historical checkpoint signer evaluation | Initial implementation | Authority-chain verification can optionally evaluate each signer's trust and validity at the checkpoint's signed `createdAt` value, allowing a properly rotated, formerly trusted signer to authenticate an earlier checkpoint. This is not trusted timestamping: `createdAt` is a signer-controlled claim. Current-state evaluation remains the default and fails closed for revoked keys. |

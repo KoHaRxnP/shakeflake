@@ -9,7 +9,7 @@ Shakeflake is being built as a Unicode-aware foundation for representing, parsin
 - `packages/data` — versioned inventories and source provenance.
 - `packages/core` — shared data model and Unicode utilities.
 - `packages/parser` — loss-preserving transcription parser.
-- `packages/analyzer` — feature analysis over explicitly known data.\n- `packages/audit-store` — transactional SQLite persistence and crash-resumable externally anchored registry-audit appends.
+- `packages/analyzer` — feature analysis over explicitly known data.\n- `packages/audit-store` — transactional SQLite persistence, crash-resumable append journaling, and atomic external-head CAS adapters.
 - `packages/validator` — structural and inventory-aware diagnostics.
 - `specification/` — language-independent project specifications.
 - `tests/` — conformance and Unicode regression suites.

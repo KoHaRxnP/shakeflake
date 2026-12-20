@@ -456,6 +456,30 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it("cleans only UUID-scoped orphan restore temporaries when no journal exists", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-orphans-"));
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const journalTemporary = targetPath + ".restore-journal.json.tmp-" + token;
+    const unrelated = join(directory, ".target.sqlite.restore-not-a-uuid.tmp");
+    try {
+      writeFileSync(stagedPath, "orphan stage");
+      writeFileSync(journalTemporary, "incomplete journal write");
+      writeFileSync(unrelated, "unrelated file");
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "nothing-to-recover",
+        targetPath
+      });
+      expect(existsSync(stagedPath)).toBe(false);
+      expect(existsSync(journalTemporary)).toBe(false);
+      expect(existsSync(unrelated)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("recognizes an installed backup before the installed journal phase is written", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-installed-window-"));
     const source = new DatabaseSync(":memory:");

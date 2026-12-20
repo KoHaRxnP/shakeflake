@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, stat, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 import { backupSqliteDatabase, verifySqliteBackup, type SqliteBackupResult } from "./sqlite-backup.js";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -24,7 +25,7 @@ const GENERATION_SUFFIX = /^(.+)-(\d{8}T\d{9}Z)-([a-f0-9-]{36})\.sqlite$/;
  * deletion. Retention is opt-in; no files are pruned when retain is omitted.
  * Callers must serialize concurrent rotations targeting the same directory.
  */
-export async function createSqliteBackupGeneration(
+async function createSqliteBackupGenerationUnlocked(
   source: DatabaseSync,
   directoryPath: string,
   options: SqliteBackupGenerationOptions = {}
@@ -97,6 +98,23 @@ export async function createSqliteBackupGeneration(
     generationId,
     removedGenerations: Object.freeze(removedGenerations)
   });
+}
+
+export async function createSqliteBackupGeneration(
+  source: DatabaseSync,
+  directoryPath: string,
+  options: SqliteBackupGenerationOptions = {}
+): Promise<SqliteBackupGenerationResult> {
+  const prefix = options.prefix ?? "shakeflake";
+  if (!SAFE_PREFIX.test(prefix)) throw new TypeError("prefix must contain 1-64 filesystem-safe characters.");
+  if (typeof directoryPath !== "string" || !directoryPath.trim()) {
+    throw new TypeError("directoryPath must be a non-empty path.");
+  }
+  await mkdir(directoryPath, { recursive: true });
+  const lockPath = join(resolve(directoryPath), "." + prefix + ".rotation.lock");
+  return withSqliteFilesystemLock(lockPath, () =>
+    createSqliteBackupGenerationUnlocked(source, directoryPath, options)
+  );
 }
 
 export interface SqliteBackupGenerationInspection {

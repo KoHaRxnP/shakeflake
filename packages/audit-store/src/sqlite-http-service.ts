@@ -207,6 +207,37 @@ export class SqliteHttpAuditHeadService {
     return this.#compareAndSwap(request, logId, authorization.principalId);
   }
 
+  /**
+   * Deletes at most `limit` idempotency outcomes strictly older than the
+   * caller-selected cutoff. The caller must choose a cutoff beyond the
+   * maximum supported client retry/recovery horizon.
+   */
+  pruneIdempotencyRecords(olderThan: Date, limit = 1_000): number {
+    if (!(olderThan instanceof Date) || !Number.isFinite(olderThan.getTime())) {
+      throw new TypeError("olderThan must be a valid Date.");
+    }
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10_000) {
+      throw new TypeError("limit must be an integer between 1 and 10000.");
+    }
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.#db.prepare(`
+        DELETE FROM shakeflake_http_audit_idempotency
+        WHERE rowid IN (
+          SELECT rowid FROM shakeflake_http_audit_idempotency
+          WHERE created_at < ?
+          ORDER BY created_at ASC, rowid ASC
+          LIMIT ?
+        )
+      `).run(olderThan.toISOString(), limit) as { readonly changes: number | bigint };
+      this.#db.exec("COMMIT");
+      return Number(result.changes);
+    } catch (error) {
+      try { this.#db.exec("ROLLBACK"); } catch { /* transaction already closed */ }
+      throw error;
+    }
+  }
+
   #readHead(logId: string): ExternalAuditHead | null {
     const row = this.#db.prepare(`
       SELECT log_id, entry_count, checkpoint_head_digest, receipt_head_digest

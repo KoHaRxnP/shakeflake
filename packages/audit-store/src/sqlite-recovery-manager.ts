@@ -8,7 +8,11 @@ import {
 } from "./sqlite-backup.js";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { withSqliteFilesystemLock } from "./filesystem-lock.js";
+import {
+  inspectSqliteFilesystemLock,
+  withSqliteFilesystemLock,
+  type SqliteFilesystemLockInspection
+} from "./filesystem-lock.js";
 import {
   listSqliteBackupGenerations,
   type SqliteBackupGenerationInspection
@@ -24,6 +28,11 @@ export interface SqliteRecoverySnapshot {
   readonly inspectedAt: string;
   readonly generations: readonly SqliteBackupGenerationInspection[];
   readonly restore: SqliteBackupRestoreState | null;
+  /** Point-in-time lock metadata; valid does not imply stale or active. */
+  readonly locks: Readonly<{
+    readonly rotation: SqliteFilesystemLockInspection;
+    readonly target: SqliteFilesystemLockInspection | null;
+  }>;
 }
 
 /**
@@ -48,16 +57,24 @@ export class SqliteRecoveryManager {
   }
 
   async inspect(targetPath?: string): Promise<SqliteRecoverySnapshot> {
-    const [generations, restore] = await Promise.all([
+    if (targetPath !== undefined && (typeof targetPath !== "string" || !targetPath.trim())) {
+      throw new TypeError("targetPath must be a non-empty path when supplied.");
+    }
+    const rotationLockPath = join(resolve(this.#directoryPath), "." + this.#prefix + ".rotation.lock");
+    const targetLockPath = targetPath === undefined ? null : resolve(targetPath) + ".shakeflake-operation.lock";
+    const [generations, restore, rotationLock, targetLock] = await Promise.all([
       listSqliteBackupGenerations(this.#directoryPath, { prefix: this.#prefix }),
-      targetPath === undefined ? Promise.resolve(null) : inspectSqliteBackupRestoreState(targetPath)
+      targetPath === undefined ? Promise.resolve(null) : inspectSqliteBackupRestoreState(targetPath),
+      inspectSqliteFilesystemLock(rotationLockPath),
+      targetLockPath === null ? Promise.resolve(null) : inspectSqliteFilesystemLock(targetLockPath)
     ]);
     return Object.freeze({
       directoryPath: this.#directoryPath,
       prefix: this.#prefix,
       inspectedAt: new Date().toISOString(),
       generations,
-      restore
+      restore,
+      locks: Object.freeze({ rotation: rotationLock, target: targetLock })
     });
   }
 

@@ -120,6 +120,8 @@ export class SqliteHttpAuditHeadService {
     if (!Number.isSafeInteger(this.#maxBodyBytes) || this.#maxBodyBytes < 1) {
       throw new TypeError("maxBodyBytes must be a positive safe integer.");
     }
+    // Require SQLite to request a full sync before acknowledging committed writes.
+    db.exec("PRAGMA synchronous = FULL;");
     db.exec(`
       CREATE TABLE IF NOT EXISTS shakeflake_http_audit_heads (
         log_id TEXT PRIMARY KEY,

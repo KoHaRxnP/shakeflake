@@ -59,3 +59,12 @@ The adapter stores already serialized Shakeflake values and does not itself deci
 `loadAuditStateWithExternalAnchor(store, logId, anchor)` requires an independently implemented `ExternalAuditHeadAnchor` and rejects missing or mismatched external state. The anchor must be backed by a separately controlled service or storage domain; a second table or file managed with the same SQLite database does not provide rollback resistance. This gate compares external head metadata only. Callers must still deserialize and cryptographically verify the audit log and receipt chain with `@shakeflake/analyzer`.
 
 The interface is deliberately read-only. Updating an external anchor and committing SQLite cannot be made atomic by this local adapter without a distributed transaction. Applications must define an explicit staged append/reconciliation protocol for their chosen external service; a successful SQLite commit does not imply that the external anchor advanced.
+
+
+## Crash-resumable external append
+
+For an external anchor that supports compare-and-swap, implement `ExternalAuditHeadCas` and a durable `ExternalAuditAppendJournal`. The journal's `stage()` must durably store the complete candidate before returning; `commit()` must atomically promote that staged candidate to the active local log and be idempotent.
+
+Call `commitExternalAnchoredAppend()` for a new append. Its order is: durable local stage, external-head CAS, local finalize. If the process stops between stages, call `resumeExternalAuditAppend()` on startup. Recovery finalizes if the anchor already advanced, retries CAS if it still equals the predecessor, and rejects any third state.
+
+This is a protocol contract, not a concrete journal backend. A journal backed by SQLite must store pending operations transactionally and enforce one pending append per log ID. Never implement the journal in memory if crash recovery is required. The external anchor must enforce CAS atomically on its side.

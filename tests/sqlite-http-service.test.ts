@@ -250,7 +250,7 @@ describe("SqliteHttpAuditHeadService", () => {
     const db = new DatabaseSync(":memory:");
     databases.push(db);
     const service = new SqliteHttpAuditHeadService(db, {
-      authorize: () => ({ status: "authorized", principalId: "operator\\u0001forged" })
+      authorize: () => ({ status: "authorized", principalId: "operator\u0001forged" })
     });
     expect((await service.handle(request("principal-control"))).status).toBe(401);
   });

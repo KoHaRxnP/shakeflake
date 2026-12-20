@@ -214,7 +214,7 @@ describe("SQLite recovery manager diagnostics", () => {
       hadPreviousTarget: true,
       phase: "previous-moved",
       manifest
-    }) + "\\n");
+    }) + "\n");
 
     const manager = new SqliteRecoveryManager(directory);
     const result = await manager.recover(targetPath);

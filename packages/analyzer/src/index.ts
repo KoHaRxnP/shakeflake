@@ -726,7 +726,7 @@ export async function deserializeAnalysisArtifact(serialized: string): Promise<A
   if (expectedInputDigest !== parsed.payload.record.input.sha256) {
     throw new Error("Shakeflake analysis artifact input digest does not match its recorded input.");
   }
-  return parsed.payload;
+  return deepFreezeJson(parsed.payload as AnalysisArtifact);
 }
 
 export interface AnalysisContextInput {

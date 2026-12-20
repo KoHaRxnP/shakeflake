@@ -213,6 +213,7 @@ async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise
   try { entries = await readdir(directory, { withFileTypes: true, encoding: "utf8" }); }
   catch { return; }
 
+  let removed = false;
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const stagedToken = entry.name.startsWith(stagedPrefix)
@@ -223,9 +224,10 @@ async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise
       : null;
     if ((stagedToken !== null && uuidPattern.test(stagedToken))
       || (journalToken !== null && uuidPattern.test(journalToken))) {
-      try { await unlink(join(directory, entry.name)); } catch { /* best-effort orphan cleanup */ }
+      try { await unlink(join(directory, entry.name)); removed = true; } catch { /* best-effort orphan cleanup */ }
     }
   }
+  if (removed) await syncDirectory(directory);
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -315,6 +317,7 @@ export async function recoverSqliteBackupRestore(
   if (targetExists && await matchesManifest(target, journal.manifest)) {
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
+    await syncDirectory(dirname(target));
     await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({
       status: "completed",
@@ -341,6 +344,7 @@ export async function recoverSqliteBackupRestore(
     try {
       if (targetExists) await unlink(target);
       await rename(journal.rollbackPath, target);
+      await syncDirectory(dirname(target));
     } catch {
       // Keep the journal and all remaining files so the caller can repair the
       // filesystem condition and retry recovery without losing the rollback.

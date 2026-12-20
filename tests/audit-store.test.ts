@@ -55,7 +55,7 @@ describe("SQLite registry audit store", () => {
       serializedReceipts: JSON.stringify(["receipt-1", "receipt-2"])
     };
     store.append(next);
-    expect(() => store.append(next)).toThrow(AuditStoreConflictError);
+    expect(() => store!.append(next)).toThrow(AuditStoreConflictError);
     expect(store!.read(genesis.logId)).toMatchObject({
       revision: 2,
       entryCount: 2,

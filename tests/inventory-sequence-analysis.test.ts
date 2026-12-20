@@ -1103,15 +1103,16 @@ describe("inventory sequence analysis", () => {
       { evaluateSignerAtCheckpointTime: true }
     )).toMatchObject({ status: "valid", entryCount: 3, verifiedEntryCount: 3 });
 
+    const genesisLog = await createVerificationKeyRegistryAuditLogWithRegistry(cp0, subject0, authority);
+    const genesisCheck = await verifyVerificationKeyRegistryAuditLogWithRegistry(genesisLog, authority);
+    if (genesisCheck.status !== "valid" || !genesisCheck.headCheckpointDigest) {
+      throw new Error("Expected a verified audit genesis before receipt creation.");
+    }
+    const twoEntryLog = await appendVerificationKeyRegistryAuditLogWithRegistryCAS(
+      genesisLog, genesisCheck.headCheckpointDigest, 1, cp1, subject1, authority
+    );
     const receipt0 = await createRegistryAuditHeadReceipt(
-      await appendVerificationKeyRegistryAuditLogWithRegistryCAS(
-        await createVerificationKeyRegistryAuditLogWithRegistry(cp0, subject0, authority),
-        (await verifyVerificationKeyRegistryAuditLogWithRegistry(
-          await createVerificationKeyRegistryAuditLogWithRegistry(cp0, subject0, authority), authority
-        )).headCheckpointDigest!,
-        1, cp1, subject1, authority
-      ),
-      authority, "audit-B", authorityB.privateKey,
+      twoEntryLog, authority, "audit-B", authorityB.privateKey,
       { logId: "shakeflake-test-log", createdAt: "2026-12-20T08:30:00.000Z" }
     );
     const receipt1 = await createRegistryAuditHeadReceipt(

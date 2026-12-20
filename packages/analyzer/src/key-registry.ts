@@ -244,11 +244,13 @@ function base64UrlEncode(bytes: Uint8Array): string {
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
-function base64UrlDecode(value: string): Uint8Array {
+function base64UrlDecode(value: string): Uint8Array<ArrayBuffer> {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new TypeError("Invalid base64url public key.");
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(base64 + "=".repeat((4 - base64.length % 4) % 4));
-  return Uint8Array.from(binary, character => character.charCodeAt(0));
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes;
 }
 function canonicalRegistryPayload(records: readonly PersistedVerificationKeyRecord[], history: readonly KeyRegistryEvent[]): string {
   const canonicalRecords = [...records]
@@ -404,7 +406,7 @@ export function rotateVerificationKey(
     ...(old.validFrom ? { validFrom: old.validFrom } : {}),
     ...(old.validUntil ? { validUntil: old.validUntil } : {}),
     revokedAt: rotatedAt,
-    trustBeforeRevocation: old.trust === "revoked" ? old.trustBeforeRevocation ?? "unknown" : old.trust,
+    trustBeforeRevocation: old.trust,
     revocationReason: options.reason ?? "Superseded by key rotation."
   });
   retained.push(replacement);
@@ -433,6 +435,7 @@ export function revokeVerificationKey(
   if (latestEvent && Date.parse(revokedAt) < Date.parse(latestEvent.occurredAt)) {
     throw new RangeError("Revocation time cannot precede the latest lifecycle event.");
   }
+  const priorTrust: "trusted" | "unknown" | "untrusted" = current.trust;
   const reason = options.reason?.trim() || "Revoked by registry administrator.";
   const records: VerificationKeyRecordInput[] = registry.list().map(record => record.keyId === keyId
     ? {
@@ -440,7 +443,7 @@ export function revokeVerificationKey(
         trust: "revoked" as const,
         ...(record.validFrom ? { validFrom: record.validFrom } : {}),
         ...(record.validUntil ? { validUntil: record.validUntil } : {}),
-        revokedAt, trustBeforeRevocation: current.trust, revocationReason: reason
+        revokedAt, trustBeforeRevocation: priorTrust, revocationReason: reason
       }
     : {
         keyId: record.keyId, publicKey: record.publicKey, purposes: record.purposes, trust: record.trust,
@@ -1303,6 +1306,19 @@ export class RegistryAuditHeadConflictError extends Error {
   }
 }
 
+function auditLogVerificationOptions(
+  expectedHeadCheckpointDigest?: string,
+  evaluateSignerAtCheckpointTime?: boolean
+): {
+  readonly expectedHeadCheckpointDigest?: string;
+  readonly evaluateSignerAtCheckpointTime?: boolean;
+} {
+  return {
+    ...(expectedHeadCheckpointDigest === undefined ? {} : { expectedHeadCheckpointDigest }),
+    ...(evaluateSignerAtCheckpointTime === undefined ? {} : { evaluateSignerAtCheckpointTime })
+  };
+}
+
 export async function appendVerificationKeyRegistryAuditLogWithRegistryCAS(
   log: VerificationKeyRegistryAuditLog,
   expectedHeadCheckpointDigest: string,
@@ -1325,10 +1341,7 @@ export async function appendVerificationKeyRegistryAuditLogWithRegistryCAS(
   }
   const current = await verifyVerificationKeyRegistryAuditLogWithRegistry(
     log, authorityRegistry, policy,
-    {
-      expectedHeadCheckpointDigest,
-      evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime
-    }
+    auditLogVerificationOptions(expectedHeadCheckpointDigest, options.evaluateSignerAtCheckpointTime)
   );
   if (current.status !== "valid" || current.headCheckpointDigest !== expectedHeadCheckpointDigest) {
     throw new RegistryAuditHeadConflictError("The audit log no longer matches the expected head.");
@@ -1338,10 +1351,7 @@ export async function appendVerificationKeyRegistryAuditLogWithRegistryCAS(
   }
   return appendVerificationKeyRegistryAuditLogWithRegistry(
     log, checkpoint, registry, authorityRegistry, policy,
-    {
-      expectedHeadCheckpointDigest,
-      evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime
-    }
+    auditLogVerificationOptions(expectedHeadCheckpointDigest, options.evaluateSignerAtCheckpointTime)
   );
 }
 
@@ -1410,7 +1420,7 @@ export async function createRegistryAuditHeadReceipt(
   if (!options.logId.trim()) throw new TypeError("Audit log ID must be non-empty.");
   const verified = await verifyVerificationKeyRegistryAuditLogWithRegistry(
     log, authorityRegistry, options.policy ?? {},
-    { evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+    auditLogVerificationOptions(undefined, options.evaluateSignerAtCheckpointTime)
   );
   if (verified.status !== "valid" || !verified.headCheckpointDigest) {
     throw new Error("Cannot anchor an invalid or empty audit log.");
@@ -1532,7 +1542,7 @@ export async function verifyRegistryAuditHeadReceiptsAgainstLog(
   const receipt = receipts[receipts.length - 1]!;
   const logCheck = await verifyVerificationKeyRegistryAuditLogWithRegistry(
     log, authorityRegistry, policy,
-    { evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+    auditLogVerificationOptions(undefined, options.evaluateSignerAtCheckpointTime)
   );
   if (logCheck.status !== "valid" || logCheck.entryCount !== receipt.entryCount ||
       logCheck.headCheckpointDigest !== receipt.headCheckpointDigest) {
@@ -1587,10 +1597,8 @@ export async function appendVerificationKeyRegistryAuditLogWithRegistry(
   } = {}
 ): Promise<VerificationKeyRegistryAuditLog> {
   const current = await verifyVerificationKeyRegistryAuditLogWithRegistry(
-    log, authorityRegistry, policy, options.expectedHeadCheckpointDigest === undefined
-      ? { evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
-      : { expectedHeadCheckpointDigest: options.expectedHeadCheckpointDigest,
-          evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+    log, authorityRegistry, policy,
+    auditLogVerificationOptions(options.expectedHeadCheckpointDigest, options.evaluateSignerAtCheckpointTime)
   );
   if (current.status !== "valid" || !current.headCheckpointDigest) {
     throw new Error("Cannot append to an invalid or unpinned registry audit log.");
@@ -1601,7 +1609,7 @@ export async function appendVerificationKeyRegistryAuditLogWithRegistry(
   ]);
   const verified = await verifyVerificationKeyRegistryAuditLogWithRegistry(
     next, authorityRegistry, policy,
-    { expectedHeadCheckpointDigest: undefined, evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+    auditLogVerificationOptions(undefined, options.evaluateSignerAtCheckpointTime)
   );
   if (verified.status !== "valid") throw new Error("New checkpoint does not validly extend the multi-authority audit log.");
   return next;

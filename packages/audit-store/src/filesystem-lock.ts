@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rmdir, unlink } from "node:fs/promises";
+import { access, mkdir, open, readFile, rmdir, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 export interface SqliteFilesystemLockOwner {

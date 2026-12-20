@@ -185,4 +185,49 @@ describe("SQLite recovery manager diagnostics", () => {
       .toThrow(/exact rollback file/);
   });
 
+  it("preserves an unexpected target occupant before installing a validated recovery candidate", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { createHash, randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const source = new DatabaseSync(rollbackPath);
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('recoverable');");
+    source.close();
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: createHash("sha256").update(await fs.readFile(rollbackPath)).digest("hex")
+    };
+    await fs.writeFile(targetPath, "unexpected target occupant");
+    await fs.writeFile(stagedPath, "interrupted staging bytes");
+    await fs.writeFile(targetPath + ".restore-journal.json", JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    const result = await manager.recover(targetPath);
+    expect(result.status).toBe("rolled-back");
+    const recovered = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(recovered.prepare("SELECT value FROM sample").get()).toEqual({ value: "recoverable" });
+    } finally { recovered.close(); }
+
+    const entries = await fs.readdir(directory);
+    const preserved = entries.filter(name => name.startsWith("target.sqlite.recovery-conflict-"));
+    expect(preserved).toHaveLength(1);
+    expect(await fs.readFile(join(directory, preserved[0]!), "utf8")).toBe("unexpected target occupant");
+  });
+
 });

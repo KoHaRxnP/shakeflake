@@ -86,6 +86,60 @@ describe("SqliteHttpAuditHeadService", () => {
     });
   });
 
+  it("coordinates competing writers through two independent SQLite connections", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-http-multiprocess-"));
+    const path = join(directory, "audit.sqlite");
+    let firstDb: DatabaseSync | undefined;
+    let secondDb: DatabaseSync | undefined;
+    try {
+      firstDb = new DatabaseSync(path);
+      secondDb = new DatabaseSync(path);
+      databases.push(firstDb, secondDb);
+      const options = {
+        authorize: () => ({ status: "authorized" as const, principalId: "shared-client" }),
+        busyTimeoutMs: 10_000
+      };
+      const firstService = new SqliteHttpAuditHeadService(firstDb, options);
+      const secondService = new SqliteHttpAuditHeadService(secondDb, options);
+      const genesis = head("two-connections", 1, "a", "b");
+      expect((await firstService.handle(request("two-connections", "POST", "alice", {
+        expected: null, replacement: genesis
+      }, key("d")))).status).toBe(204);
+
+      const candidates = [
+        { expected: genesis, replacement: head("two-connections", 2, "c", "d") },
+        { expected: genesis, replacement: head("two-connections", 2, "e", "f") }
+      ];
+      const responses = await Promise.all([
+        firstService.handle(request("two-connections", "POST", "alice", candidates[0], key("e"))),
+        secondService.handle(request("two-connections", "POST", "alice", candidates[1], key("f")))
+      ]);
+      expect(responses.map(response => response.status).sort()).toEqual([204, 409]);
+      expect((await firstService.handle(request("two-connections"))).status).toBe(200);
+    } finally {
+      firstDb?.close();
+      secondDb?.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects unsafe SQLite lock timeout and malformed stored head rows", async () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    expect(() => new SqliteHttpAuditHeadService(db, {
+      authorize: () => ({ status: "authorized", principalId: "alice" }),
+      busyTimeoutMs: 60_001
+    })).toThrow(/busyTimeoutMs/);
+
+    const service = new SqliteHttpAuditHeadService(db, {
+      authorize: () => ({ status: "authorized", principalId: "alice" })
+    });
+    db.prepare(`INSERT INTO shakeflake_http_audit_heads
+      (log_id, entry_count, checkpoint_head_digest, receipt_head_digest, updated_at)
+      VALUES (?, ?, ?, ?, ?)`).run("corrupt-row", 0, "invalid", "invalid", "now");
+    await expect(service.handle(request("corrupt-row"))).rejects.toThrow(/integrity validation/);
+  });
+
   it("replays stale conflicts and rejects reuse of a key with a different body", async () => {
     const { service } = setup();
     const first = head("stale", 1, "a", "b");

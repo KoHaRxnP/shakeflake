@@ -65,3 +65,10 @@ This protocol does not provide a certificate chain, public transparency log, tru
 ## Recovery gate implementation
 
 `@shakeflake/audit-store` exposes `ExternalAuditHeadAnchor` and `loadAuditStateWithExternalAnchor`. Recovery returns local state only if an independently supplied anchor reports the same log ID, entry count, checkpoint head, and receipt head. A missing or mismatched anchor rejects recovery. The gate does not replace cryptographic deserialization and signature verification. It is read-only because SQLite and an external service do not share an atomic transaction by default; append coordination must be designed for the selected external provider.
+
+
+## Crash-resumable external append protocol
+
+The audit-store package now defines `ExternalAuditHeadCas`, `ExternalAuditAppendJournal`, `commitExternalAnchoredAppend`, and `resumeExternalAuditAppend`. The append protocol durably stages the exact candidate first, advances the independently held head with remote CAS, and then finalizes the local journal. On restart, recovery can distinguish (a) external anchor still at predecessor, where CAS may be retried, (b) external anchor already at candidate, where local finalization is safe, and (c) any divergent state, which fails closed.
+
+The journal implementation is required to durably stage the complete candidate and make finalization idempotent. The external provider must implement atomic CAS. These interfaces do not claim a concrete SQLite journal implementation or distributed atomic transaction; those are backend-specific responsibilities.

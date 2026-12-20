@@ -172,8 +172,8 @@ async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise
   const stagedPrefix = "." + targetName + ".restore-";
   const journalPrefix = targetName + ".restore-journal.json.tmp-";
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  let entries: Awaited<ReturnType<typeof readdir>>;
-  try { entries = await readdir(directory, { withFileTypes: true }); }
+  let entries: Array<{ readonly name: string; isFile(): boolean }>;
+  try { entries = await readdir(directory, { withFileTypes: true, encoding: "utf8" }); }
   catch { return; }
 
   for (const entry of entries) {

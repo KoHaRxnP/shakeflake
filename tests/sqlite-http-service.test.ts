@@ -1,10 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, listSqliteBackupGenerations, restoreSqliteBackup, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, listSqliteBackupGenerations, recoverSqliteBackupRestore, restoreSqliteBackup, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -388,6 +388,65 @@ describe("SqliteHttpAuditHeadService", () => {
       sourceDb.close();
       await expect(createSqliteBackupGeneration(sourceDb, directory, { prefix: "daily", retain: 1 })).rejects.toThrow();
       expect(readdirSync(directory).sort()).toEqual(beforeFailure);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("recovers interrupted restore journals without discarding the previous database", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-recovery-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const journalPath = targetPath + ".restore-journal.json";
+    const stagedPath = join(directory, "staged.tmp");
+    const rollbackPath = targetPath + ".rollback-test.sqlite";
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      source.prepare("INSERT INTO sample VALUES (?)").run("backup");
+      await backupSqliteDatabase(source, backupPath);
+      const manifest = await verifySqliteBackup(backupPath);
+
+      const target = new DatabaseSync(targetPath);
+      target.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      target.prepare("INSERT INTO sample VALUES (?)").run("original");
+      target.close();
+
+      writeFileSync(stagedPath, "incomplete candidate");
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "prepared",
+        manifest
+      }));
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "rolled-back" });
+      expect(existsSync(targetPath)).toBe(true);
+      expect(existsSync(journalPath)).toBe(false);
+      expect(existsSync(stagedPath)).toBe(false);
+
+      renameSync(targetPath, rollbackPath);
+      writeFileSync(stagedPath, "incomplete candidate");
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "previous-moved",
+        manifest
+      }));
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "rolled-back" });
+      const restoredOriginal = new DatabaseSync(targetPath, { readOnly: true });
+      expect(restoredOriginal.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+      restoredOriginal.close();
+      expect(existsSync(rollbackPath)).toBe(false);
+      expect(existsSync(journalPath)).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

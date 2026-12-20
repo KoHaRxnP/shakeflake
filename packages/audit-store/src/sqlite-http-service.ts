@@ -2,6 +2,20 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { ExternalAuditHead } from "./external-anchor.js";
 
+export interface SqliteHttpAuditHeadServiceHealth {
+  readonly status: "healthy" | "unhealthy";
+  readonly integrity: "ok" | "failed" | "unavailable";
+  readonly schema: "ok" | "missing" | "unavailable";
+}
+
+export interface SqliteHttpAuditHeadServiceStatistics {
+  readonly logId?: string;
+  readonly auditHeadCount: number;
+  readonly idempotencyRecordCount: number;
+  readonly oldestIdempotencyRecordAt: string | null;
+  readonly newestIdempotencyRecordAt: string | null;
+}
+
 export type AuditHeadAction = "read" | "compare-and-swap";
 
 export type AuditHeadAuthorization =
@@ -207,6 +221,74 @@ export class SqliteHttpAuditHeadService {
       return head ? json(200, { head }) : json(404, { error: "head_not_found" });
     }
     return this.#compareAndSwap(request, logId, authorization.principalId);
+  }
+
+  /** Run a bounded SQLite integrity and schema check without exposing database errors. */
+  healthCheck(): SqliteHttpAuditHeadServiceHealth {
+    let integrity: string;
+    try {
+      const rows = this.#db.prepare("PRAGMA quick_check(1)").all() as Array<{ readonly quick_check?: unknown }>;
+      integrity = rows.length === 1 && rows[0]?.quick_check === "ok" ? "ok" : "failed";
+    } catch {
+      integrity = "unavailable";
+    }
+
+    let schema: "ok" | "missing" | "unavailable" = "unavailable";
+    try {
+      const objects = this.#db.prepare(`
+        SELECT type, name FROM sqlite_master
+        WHERE name IN (
+          'shakeflake_http_audit_heads',
+          'shakeflake_http_audit_idempotency',
+          'shakeflake_http_audit_idempotency_created_at'
+        )
+      `).all() as Array<{ readonly type: unknown; readonly name: unknown }>;
+      const found = new Set(objects.map(row => String(row.name)));
+      schema = [
+        "shakeflake_http_audit_heads",
+        "shakeflake_http_audit_idempotency",
+        "shakeflake_http_audit_idempotency_created_at"
+      ].every(name => found.has(name)) &&
+        objects.some(row => row.name === "shakeflake_http_audit_heads" && row.type === "table") &&
+        objects.some(row => row.name === "shakeflake_http_audit_idempotency" && row.type === "table") &&
+        objects.some(row => row.name === "shakeflake_http_audit_idempotency_created_at" && row.type === "index")
+        ? "ok" : "missing";
+    } catch {
+      schema = "unavailable";
+    }
+
+    return Object.freeze({
+      status: integrity === "ok" && schema === "ok" ? "healthy" : "unhealthy",
+      integrity,
+      schema
+    });
+  }
+
+  /** Return operational counts without exposing principal IDs or idempotency keys. */
+  getStatistics(logId?: string): SqliteHttpAuditHeadServiceStatistics {
+    if (logId !== undefined && (typeof logId !== "string" || !logId.trim() || logId.length > 512)) {
+      throw new TypeError("logId must be a non-empty string of at most 512 characters.");
+    }
+    const heads = logId === undefined
+      ? this.#db.prepare("SELECT COUNT(*) AS count FROM shakeflake_http_audit_heads").get()
+      : this.#db.prepare("SELECT COUNT(*) AS count FROM shakeflake_http_audit_heads WHERE log_id = ?").get(logId);
+    const idempotency = logId === undefined
+      ? this.#db.prepare("SELECT COUNT(*) AS count, MIN(created_at) AS oldest, MAX(created_at) AS newest FROM shakeflake_http_audit_idempotency").get()
+      : this.#db.prepare("SELECT COUNT(*) AS count, MIN(created_at) AS oldest, MAX(created_at) AS newest FROM shakeflake_http_audit_idempotency WHERE log_id = ?").get(logId);
+    const headCount = Number((heads as { count: number | bigint }).count);
+    const record = idempotency as { count: number | bigint; oldest: string | null; newest: string | null };
+    const idempotencyCount = Number(record.count);
+    if (!Number.isSafeInteger(headCount) || headCount < 0 ||
+        !Number.isSafeInteger(idempotencyCount) || idempotencyCount < 0) {
+      throw new Error("SQLite statistics returned an invalid count.");
+    }
+    return Object.freeze({
+      ...(logId === undefined ? {} : { logId }),
+      auditHeadCount: headCount,
+      idempotencyRecordCount: idempotencyCount,
+      oldestIdempotencyRecordAt: record.oldest,
+      newestIdempotencyRecordAt: record.newest
+    });
   }
 
   /**

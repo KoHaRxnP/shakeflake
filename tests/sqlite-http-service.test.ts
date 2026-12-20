@@ -4,7 +4,7 @@ import { appendFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, createSqliteBackupGeneration, HttpExternalAuditHeadCas, listSqliteBackupGenerations, SqliteHttpAuditHeadService, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 function setup() {
@@ -388,6 +388,37 @@ describe("SqliteHttpAuditHeadService", () => {
       sourceDb.close();
       await expect(createSqliteBackupGeneration(sourceDb, directory, { prefix: "daily", retain: 1 })).rejects.toThrow();
       expect(readdirSync(directory).sort()).toEqual(beforeFailure);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("lists backup generations and exposes invalid files without hiding them", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-inspection-"));
+    const sourceDb = new DatabaseSync(":memory:");
+    databases.push(sourceDb);
+    try {
+      new SqliteHttpAuditHeadService(sourceDb, {
+        authorize: () => ({ status: "authorized", principalId: "inspection-test" })
+      });
+      const older = await createSqliteBackupGeneration(sourceDb, directory, { prefix: "inspect" });
+      const newer = await createSqliteBackupGeneration(sourceDb, directory, { prefix: "inspect" });
+      appendFileSync(newer.destinationPath, "tampered");
+      const entries = await listSqliteBackupGenerations(directory, { prefix: "inspect" });
+      expect(entries).toHaveLength(2);
+      expect(entries.map(entry => entry.generationId)).toEqual([
+        newer.generationId,
+        older.generationId
+      ]);
+      expect(entries[0]).toMatchObject({ status: "invalid", manifest: null });
+      expect(entries[0]?.error).toContain("SHA-256 digest does not match");
+      expect(entries[1]).toMatchObject({
+        status: "verified",
+        manifest: { sha256: older.sha256 },
+        sizeBytes: expect.any(Number),
+        error: null
+      });
+      await expect(listSqliteBackupGenerations(directory, { prefix: "../unsafe" })).rejects.toThrow(/prefix/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -622,7 +622,7 @@ export function rollbackSqliteBackup(
   const expectedPrefix = basename(target) + ".rollback-";
   const name = basename(source);
   if (!name.startsWith(expectedPrefix)
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.sqlite$/i
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.sqlite$/i
       .test(name.slice(expectedPrefix.length))) {
     throw new TypeError("rollbackPath must identify an exact rollback file generated for this target.");
   }
@@ -639,7 +639,7 @@ export function rollbackSqliteBackup(
       sha256: digest
     });
     try {
-      await writeFile(manifestPath, JSON.stringify(manifest) + "\\n", { flag: "wx" });
+      await writeFile(manifestPath, JSON.stringify(manifest) + "\n", { flag: "wx" });
       await syncFile(manifestPath);
       return await restoreSqliteBackupUnlocked(source, target, manifestPath);
     } finally {

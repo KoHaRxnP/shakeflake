@@ -115,3 +115,5 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | SQLite external head CAS adapter | Initial implementation | Adds a second-database SQLite adapter with transactional `BEGIN IMMEDIATE` compare-and-swap, strict head transition validation, stale-predecessor rejection, concurrent-writer coverage, persistence across reopen, and end-to-end coordination with the local SQLite journal. This provides atomic CAS but is not independently rollback-resistant against an administrator who can replace the anchor database; production deployments need a separately controlled trust domain. |
+
+| External head CAS provider contract | Initial implementation | Defines atomic durable-CAS semantics, stale-predecessor behavior, strict one-step head transitions, cross-log rejection, and provider guarantee documentation. A reusable Vitest conformance suite is applied to the SQLite adapter; no remote-service provider is claimed. |

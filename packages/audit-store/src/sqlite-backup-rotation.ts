@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, unlink } from "node:fs/promises";
+import { mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { backupSqliteDatabase, verifySqliteBackup, type SqliteBackupResult } from "./sqlite-backup.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -97,4 +97,72 @@ export async function createSqliteBackupGeneration(
     generationId,
     removedGenerations: Object.freeze(removedGenerations)
   });
+}
+
+export interface SqliteBackupGenerationInspection {
+  readonly generationId: string;
+  readonly destinationPath: string;
+  readonly manifestPath: string;
+  readonly status: "verified" | "invalid";
+  readonly manifest: Awaited<ReturnType<typeof verifySqliteBackup>> | null;
+  readonly sizeBytes: number | null;
+  readonly error: string | null;
+}
+
+/**
+ * Enumerate generation files for a prefix and verify each independently.
+ * Invalid or incomplete files are returned as inspection results, not hidden.
+ * This is a point-in-time filesystem scan, not a locked snapshot.
+ */
+export async function listSqliteBackupGenerations(
+  directoryPath: string,
+  options: Pick<SqliteBackupGenerationOptions, "prefix"> = {}
+): Promise<readonly SqliteBackupGenerationInspection[]> {
+  if (typeof directoryPath !== "string" || !directoryPath.trim()) {
+    throw new TypeError("directoryPath must be a non-empty path.");
+  }
+  const prefix = options.prefix ?? "shakeflake";
+  if (!SAFE_PREFIX.test(prefix)) throw new TypeError("prefix must contain 1-64 filesystem-safe characters.");
+
+  const entries = await readdir(directoryPath, { withFileTypes: true });
+  const candidates = entries
+    .filter(entry => entry.isFile() && GENERATION_SUFFIX.test(entry.name)
+      && GENERATION_SUFFIX.exec(entry.name)?.[1] === prefix)
+    .map(entry => entry.name)
+    .sort((a, b) => b.localeCompare(a));
+
+  const inspections = await Promise.all(candidates.map(async name => {
+    const destinationPath = join(directoryPath, name);
+    const manifestPath = destinationPath + ".manifest.json";
+    let sizeBytes: number | null = null;
+    try {
+      const info = await stat(destinationPath);
+      sizeBytes = info.size;
+    } catch {
+      // A file can disappear between enumeration and inspection.
+    }
+    try {
+      const manifest = await verifySqliteBackup(destinationPath, manifestPath);
+      return Object.freeze({
+        generationId: name.slice(0, -".sqlite".length),
+        destinationPath,
+        manifestPath,
+        status: "verified" as const,
+        manifest,
+        sizeBytes,
+        error: null
+      });
+    } catch (error) {
+      return Object.freeze({
+        generationId: name.slice(0, -".sqlite".length),
+        destinationPath,
+        manifestPath,
+        status: "invalid" as const,
+        manifest: null,
+        sizeBytes,
+        error: error instanceof Error ? error.message : "Unknown backup verification failure."
+      });
+    }
+  }));
+  return Object.freeze(inspections);
 }

@@ -206,7 +206,7 @@ export type SqliteFilesystemLockReleaseResult =
 
 /**
  * Release a stale lock only after an operator has independently confirmed that
- * its owner process is stopped. The confirmation is an attestation, not a PID
+ * its all cooperating processes that may access this lock path are stopped. The confirmation is an attestation, not a PID
  * liveness check. The expected token is an optimistic concurrency guard.
  *
  * The lock directory is first atomically renamed to a unique quarantine path.
@@ -216,7 +216,7 @@ export type SqliteFilesystemLockReleaseResult =
 export async function releaseStaleSqliteFilesystemLock(options: {
   readonly lockPath: string;
   readonly expectedOwnerToken: string;
-  readonly confirmation: "owner-process-confirmed-stopped";
+  readonly confirmation: "all-cooperating-processes-confirmed-stopped";
 }): Promise<SqliteFilesystemLockReleaseResult> {
   const { lockPath, expectedOwnerToken, confirmation } = options;
   if (typeof lockPath !== "string" || !lockPath.trim()) {
@@ -225,8 +225,8 @@ export async function releaseStaleSqliteFilesystemLock(options: {
   if (typeof expectedOwnerToken !== "string" || !/^[0-9a-f-]{36}$/i.test(expectedOwnerToken)) {
     throw new TypeError("expectedOwnerToken must be a UUID lock token.");
   }
-  if (confirmation !== "owner-process-confirmed-stopped") {
-    throw new TypeError("Explicit confirmation that the lock owner process is stopped is required.");
+  if (confirmation !== "all-cooperating-processes-confirmed-stopped") {
+    throw new TypeError("Explicit confirmation that the lock all cooperating processes that may access this lock path are stopped is required.");
   }
 
   const absoluteLockPath = resolve(lockPath);

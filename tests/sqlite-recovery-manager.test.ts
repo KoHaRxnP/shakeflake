@@ -185,6 +185,36 @@ describe("SQLite recovery manager diagnostics", () => {
       .toThrow(/exact rollback file/);
   });
 
+  it("fails closed on a truncated restore journal and preserves every referenced artifact", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const targetPath = join(directory, "target.sqlite");
+    const stagedPath = join(directory, ".target.sqlite.restore-12345678-1234-1234-1234-123456789abc.tmp");
+    const rollbackPath = targetPath + ".rollback-12345678-1234-1234-1234-123456789abc.sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('preserve-target');");
+    target.close();
+    await fs.writeFile(stagedPath, "staged bytes");
+    await fs.writeFile(rollbackPath, "rollback bytes");
+    await fs.writeFile(journalPath, '{"format":"shakeflake-sqlite-restore-journal","version":1');
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null,
+      reason: "Restore journal is unreadable."
+    });
+
+    expect(await fs.readFile(journalPath, "utf8")).toContain('"version":1');
+    expect(await fs.readFile(stagedPath, "utf8")).toBe("staged bytes");
+    expect(await fs.readFile(rollbackPath, "utf8")).toBe("rollback bytes");
+    const preservedTarget = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(preservedTarget.prepare("SELECT value FROM sample").get()).toEqual({ value: "preserve-target" });
+    } finally { preservedTarget.close(); }
+  });
+
   it("recognizes an already-installed rollback after interruption before journal cleanup", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");

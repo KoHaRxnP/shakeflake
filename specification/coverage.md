@@ -159,3 +159,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | SQLite rollback source object validation | Initial implementation | Explicit rollback uses `lstat` under the target operation lock and accepts only a regular file before SQLite integrity and digest validation. A symlink with a syntactically valid rollback filename is rejected and preserved. The lock is cooperative and cannot prevent mutation by non-cooperating filesystem actors. |
+
+
+| SQLite rollback temporary-manifest recovery | Initial implementation | Restore recovery now removes only exact UUID-named rollback digest-manifest temporaries when no restore journal exists or after a journal state has been safely reconciled. Unrelated names are preserved. Tests cover no-journal cleanup and nonmatching-file preservation. |

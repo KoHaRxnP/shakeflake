@@ -424,7 +424,6 @@ export async function restoreSqliteBackup(
     throw new Error("An unfinished restore journal already exists; call recoverSqliteBackupRestore() first.");
   }
   let previousMoved = false;
-  let stagedInstalled = false;
   let hadPreviousTarget = false;
   let journalWritten = false;
 
@@ -470,7 +469,6 @@ export async function restoreSqliteBackup(
 
     try {
       await rename(stagedPath, target);
-      stagedInstalled = true;
       await assertSqliteIntegrity(target);
       await writeRestoreJournal(journalPath, Object.freeze({ ...journal, phase: "installed" }));
     } catch (restoreError) {

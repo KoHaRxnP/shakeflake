@@ -1,9 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";\nimport { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   SqliteRecoveryManager,
+  createSqliteBackupGeneration,
   withSqliteFilesystemLock
 } from "../packages/audit-store/src/index.js";
 

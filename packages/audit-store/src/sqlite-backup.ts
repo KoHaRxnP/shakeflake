@@ -271,8 +271,19 @@ export async function recoverSqliteBackupRestore(
         reason: "The retained rollback candidate failed SQLite integrity validation; no files were changed."
       });
     }
-    if (targetExists) await unlink(target);
-    await rename(journal.rollbackPath, target);
+    try {
+      if (targetExists) await unlink(target);
+      await rename(journal.rollbackPath, target);
+    } catch {
+      // Keep the journal and all remaining files so the caller can repair the
+      // filesystem condition and retry recovery without losing the rollback.
+      return Object.freeze({
+        status: "manual-intervention",
+        targetPath: target,
+        rollbackPath: await exists(journal.rollbackPath) ? journal.rollbackPath : null,
+        reason: "Rollback replacement could not be completed; recovery state was preserved for a later retry."
+      });
+    }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
     return Object.freeze({ status: "rolled-back", targetPath: target, rollbackPath: null, reason: null });

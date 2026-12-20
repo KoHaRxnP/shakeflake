@@ -41,21 +41,12 @@ export function createBearerAuditHeadAuthorizer(
     if (!match) return { status: "unauthenticated" };
 
     let principal: AuditHeadAuthenticatedPrincipal | null;
-    try {
-      principal = await options.authenticate(match[1]!, request);
-    } catch {
-      return { status: "unauthenticated" };
-    }
+    principal = await options.authenticate(match[1]!, request);
     if (!principal || typeof principal.id !== "string" || !principal.id.trim()) {
       return { status: "unauthenticated" };
     }
 
-    let allowed: boolean;
-    try {
-      allowed = await options.authorize(principal, logId, action);
-    } catch {
-      return { status: "forbidden" };
-    }
+    const allowed = await options.authorize(principal, logId, action);
     return allowed
       ? { status: "authorized", principalId: principal.id }
       : { status: "forbidden" };

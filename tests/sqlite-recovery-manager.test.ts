@@ -185,6 +185,36 @@ describe("SQLite recovery manager diagnostics", () => {
       .toThrow(/exact rollback file/);
   });
 
+  it("refuses to publish a restore over an existing journal and preserves it", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const backupDirectory = join(directory, "backups");
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('backup');");
+    const generation = await createSqliteBackupGeneration(source, backupDirectory, { prefix: "test" });
+    source.close();
+
+    const targetPath = join(directory, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+    const journalPath = targetPath + ".restore-journal.json";
+    const journalBytes = '{"operator":"preserve-this-journal"}\\n';
+    await fs.writeFile(journalPath, journalBytes);
+
+    const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "test" });
+    await expect(manager.restoreGeneration(generation.generationId, targetPath))
+      .rejects.toThrow(/unfinished restore journal/);
+    expect(await fs.readFile(journalPath, "utf8")).toBe(journalBytes);
+
+    const unchanged = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(unchanged.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { unchanged.close(); }
+    const entries = await fs.readdir(directory);
+    expect(entries.some(name => name.startsWith(".target.sqlite.restore-"))).toBe(false);
+  });
+
   it("fails closed on a truncated restore journal and preserves every referenced artifact", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");

@@ -89,7 +89,7 @@ export async function verifySignedArtifactVerificationReport(
 ): Promise<VerificationReportSignatureVerification> {
   if (!isSignedReport(signed)) throw new TypeError("Invalid signed Shakeflake verification report envelope.");
   assertPublicKey(publicKey);
-  let signature: Uint8Array;
+  let signature: Uint8Array<ArrayBuffer>;
   try { signature = decodeBase64Url(signed.signature.value); }
   catch { return { status: "invalid", keyId: signed.signature.keyId }; }
   const valid = await crypto.subtle.verify(

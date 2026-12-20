@@ -246,6 +246,15 @@ describe("SqliteHttpAuditHeadService", () => {
     expect((await service.handle(request("principals", "POST", "", payload, key("4")))).status).toBe(401);
   });
 
+  it("rejects control characters in authenticated principal identifiers", async () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    const service = new SqliteHttpAuditHeadService(db, {
+      authorize: () => ({ status: "authorized", principalId: "operator\\u0001forged" })
+    });
+    expect((await service.handle(request("principal-control"))).status).toBe(401);
+  });
+
   it("enforces authorization, methods, body limits, and strict payload shape", async () => {
     const { service } = setup();
     const denied = request("private", "GET");

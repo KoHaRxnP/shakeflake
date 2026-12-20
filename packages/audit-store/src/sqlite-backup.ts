@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, copyFile, open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -614,4 +614,50 @@ export function restoreSqliteBackup(
   return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", () =>
     restoreSqliteBackupUnlocked(backupPath, target, manifestPath)
   );
+}
+
+
+export interface SqliteRollbackFileInspection {
+  readonly path: string;
+  readonly status: "valid" | "invalid";
+  readonly sizeBytes: number | null;
+  readonly sha256: string | null;
+  readonly error: string | null;
+}
+
+/**
+ * Read-only inventory of rollback databases created for one exact target path.
+ * A successful quick_check establishes SQLite structural integrity only; no
+ * historical digest or semantic equivalence is implied.
+ */
+export async function listSqliteRollbackFiles(
+  targetPath: string
+): Promise<readonly SqliteRollbackFileInspection[]> {
+  assertPath(targetPath, "targetPath");
+  const target = resolve(targetPath);
+  const prefix = basename(target) + ".rollback-";
+  const suffix = ".sqlite";
+  const entries = await readdir(dirname(target), { withFileTypes: true });
+  const candidates = entries
+    .filter(entry => entry.isFile() && entry.name.startsWith(prefix) && entry.name.endsWith(suffix))
+    .filter(entry => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.sqlite$/i.test(entry.name.slice(prefix.length)))
+    .map(entry => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  const results = await Promise.all(candidates.map(async name => {
+    const path = join(dirname(target), name);
+    let sizeBytes: number | null = null;
+    try { sizeBytes = (await stat(path)).size; } catch { /* report validation failure below */ }
+    try {
+      await assertSqliteIntegrity(path);
+      const sha256 = await hashFile(path);
+      return Object.freeze({ path, status: "valid" as const, sizeBytes, sha256, error: null });
+    } catch (error) {
+      return Object.freeze({
+        path, status: "invalid" as const, sizeBytes, sha256: null,
+        error: error instanceof Error ? error.message : "Unknown rollback validation failure."
+      });
+    }
+  }));
+  return Object.freeze(results);
 }

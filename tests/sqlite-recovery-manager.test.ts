@@ -411,7 +411,7 @@ describe("SQLite recovery manager diagnostics", () => {
       hadPreviousTarget: true,
       phase: "previous-moved",
       manifest
-    }) + "\\n");
+    }) + "\n");
 
     const manager = new SqliteRecoveryManager(directory);
     await expect(manager.recover(targetPath)).resolves.toMatchObject({

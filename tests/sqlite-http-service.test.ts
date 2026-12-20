@@ -136,7 +136,7 @@ describe("SqliteHttpAuditHeadService", () => {
     });
     db.prepare(`INSERT INTO shakeflake_http_audit_heads
       (log_id, entry_count, checkpoint_head_digest, receipt_head_digest, updated_at)
-      VALUES (?, ?, ?, ?, ?)`).run("corrupt-row", 0, "invalid", "invalid", "now");
+      VALUES (?, ?, ?, ?, ?)`).run("corrupt-row", 1, "invalid", "invalid", "now");
     await expect(service.handle(request("corrupt-row"))).rejects.toThrow(/integrity validation/);
   });
 

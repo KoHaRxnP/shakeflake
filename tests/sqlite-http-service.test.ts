@@ -620,6 +620,42 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it("refuses recovery for a target-mismatched journal without touching referenced files", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-invalid-journal-"));
+    const targetPath = join(directory, "target.sqlite");
+    const unrelatedPath = join(directory, "unrelated.sqlite");
+    const journalPath = targetPath + ".restore-journal.json";
+    try {
+      writeFileSync(unrelatedPath, "preserve-me");
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath: unrelatedPath,
+        rollbackPath: targetPath + ".rollback-12345678-1234-1234-1234-123456789abc.sqlite",
+        hadPreviousTarget: true,
+        phase: "previous-moved",
+        manifest: {
+          format: "shakeflake-sqlite-backup",
+          formatVersion: 1,
+          createdAt: "2026-12-20T00:00:00.000Z",
+          pagesCopied: 1,
+          sha256: "a".repeat(64)
+        }
+      }));
+      const before = readdirSync(directory).sort();
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "manual-intervention",
+        targetPath
+      });
+      expect(readdirSync(directory).sort()).toEqual(before);
+      expect(existsSync(unrelatedPath)).toBe(true);
+      expect(existsSync(journalPath)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("reports SQLite integrity and required schema health", () => {
     const { db, service } = setup();
     expect(service.healthCheck()).toEqual({ status: "healthy", integrity: "ok", schema: "ok" });

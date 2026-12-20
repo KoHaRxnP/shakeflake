@@ -771,4 +771,59 @@ describe("inventory sequence analysis", () => {
       .toThrow(/Malformed/);
   });
 
+
+  it("verifies checkpoint chains, chronology, expected heads, and current registry state", async () => {
+    const {
+      createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
+      verifyVerificationKeyRegistryCheckpoint, verifyVerificationKeyRegistryCheckpointChain,
+      revokeVerificationKey
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const authority = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const subject = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const initial = createVerificationKeyRegistry([{
+      keyId: "chain-subject", publicKey: subject.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }]);
+    const first = await createVerificationKeyRegistryCheckpoint(
+      initial, authority.privateKey, "chain-authority", { createdAt: "2026-12-20T09:00:00.000Z" }
+    );
+    const firstResult = await verifyVerificationKeyRegistryCheckpoint(first, initial, authority.publicKey);
+    if (firstResult.status !== "valid") throw new Error("Expected first checkpoint to verify.");
+    const updated = revokeVerificationKey(initial, "chain-subject", {
+      revokedAt: "2026-12-20T10:00:00.000Z"
+    });
+    const second = await createVerificationKeyRegistryCheckpoint(
+      updated, authority.privateKey, "chain-authority",
+      { createdAt: "2026-12-20T11:00:00.000Z", previousCheckpointDigest: firstResult.checkpointDigest }
+    );
+    const verified = await verifyVerificationKeyRegistryCheckpointChain(
+      [first, second], updated, authority.publicKey,
+      { expectedHeadCheckpointDigest: (await verifyVerificationKeyRegistryCheckpoint(second, updated, authority.publicKey)).status === "valid"
+        ? (await verifyVerificationKeyRegistryCheckpoint(second, updated, authority.publicKey) as { checkpointDigest: string }).checkpointDigest
+        : undefined,
+        expectedSignerKeyId: "chain-authority" }
+    );
+    expect(verified).toMatchObject({ status: "valid", checkpointCount: 2, verifiedCheckpointCount: 2 });
+    expect((await verifyVerificationKeyRegistryCheckpointChain(
+      [second], updated, authority.publicKey
+    )).status).toBe("chain-mismatch");
+    expect((await verifyVerificationKeyRegistryCheckpointChain(
+      [first, second], initial, authority.publicKey
+    )).status).toBe("registry-mismatch");
+    expect((await verifyVerificationKeyRegistryCheckpointChain(
+      [first, second], updated, authority.publicKey, { expectedSignerKeyId: "different-authority" }
+    )).status).toBe("invalid-signature");
+    expect((await verifyVerificationKeyRegistryCheckpointChain(
+      [], updated, authority.publicKey
+    )).status).toBe("empty");
+    const altered = { ...second, createdAt: "2026-12-20T08:00:00.000Z" };
+    expect((await verifyVerificationKeyRegistryCheckpointChain(
+      [first, altered], updated, authority.publicKey
+    )).status).toBe("chain-mismatch");
+  });
+
 });

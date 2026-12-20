@@ -1,0 +1,92 @@
+import {
+  inspectSqliteBackupRestoreState,
+  recoverSqliteBackupRestore,
+  restoreSqliteBackup,
+  type SqliteBackupRestoreRecoveryResult,
+  type SqliteBackupRestoreResult,
+  type SqliteBackupRestoreState
+} from "./sqlite-backup.js";
+import {
+  listSqliteBackupGenerations,
+  type SqliteBackupGenerationInspection,
+  type SqliteBackupGenerationOptions
+} from "./sqlite-backup-rotation.js";
+
+export interface SqliteRecoveryManagerOptions {
+  readonly prefix?: string;
+}
+
+export interface SqliteRecoverySnapshot {
+  readonly directoryPath: string;
+  readonly prefix: string;
+  readonly inspectedAt: string;
+  readonly generations: readonly SqliteBackupGenerationInspection[];
+  readonly restore: SqliteBackupRestoreState | null;
+}
+
+/**
+ * Read-only inventory plus explicit restore/recovery operations.
+ * Inspection never repairs journals or mutates backup generations.
+ * Callers must serialize rotations and restores across processes.
+ */
+export class SqliteRecoveryManager {
+  readonly #directoryPath: string;
+  readonly #prefix: string;
+
+  constructor(directoryPath: string, options: SqliteRecoveryManagerOptions = {}) {
+    if (typeof directoryPath !== "string" || !directoryPath.trim()) {
+      throw new TypeError("directoryPath must be a non-empty path.");
+    }
+    const prefix = options.prefix ?? "shakeflake";
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(prefix)) {
+      throw new TypeError("prefix must contain 1-64 filesystem-safe characters.");
+    }
+    this.#directoryPath = directoryPath;
+    this.#prefix = prefix;
+  }
+
+  async inspect(targetPath?: string): Promise<SqliteRecoverySnapshot> {
+    const [generations, restore] = await Promise.all([
+      listSqliteBackupGenerations(this.#directoryPath, { prefix: this.#prefix }),
+      targetPath === undefined ? Promise.resolve(null) : inspectSqliteBackupRestoreState(targetPath)
+    ]);
+    return Object.freeze({
+      directoryPath: this.#directoryPath,
+      prefix: this.#prefix,
+      inspectedAt: new Date().toISOString(),
+      generations,
+      restore
+    });
+  }
+
+  async restoreGeneration(
+    generationId: string,
+    targetPath: string
+  ): Promise<SqliteBackupRestoreResult> {
+    if (typeof generationId !== "string" || !generationId.trim()) {
+      throw new TypeError("generationId must be a non-empty exact generation ID.");
+    }
+    if (typeof targetPath !== "string" || !targetPath.trim()) {
+      throw new TypeError("targetPath must be a non-empty path.");
+    }
+    const generations = await listSqliteBackupGenerations(this.#directoryPath, { prefix: this.#prefix });
+    const generation = generations.find(candidate => candidate.generationId === generationId);
+    if (!generation) throw new Error("The requested backup generation does not exist in this manager scope.");
+    if (generation.status !== "verified") {
+      throw new Error("The requested backup generation is not verified and cannot be restored.");
+    }
+    return restoreSqliteBackup(
+      generation.destinationPath,
+      targetPath,
+      generation.manifestPath
+    );
+  }
+
+  /** Explicitly reconcile a target's interrupted restore; inspect() never does this. */
+  recover(targetPath: string): Promise<SqliteBackupRestoreRecoveryResult> {
+    if (typeof targetPath !== "string" || !targetPath.trim()) {
+      throw new TypeError("targetPath must be a non-empty path.");
+    }
+    return recoverSqliteBackupRestore(targetPath);
+  }
+}

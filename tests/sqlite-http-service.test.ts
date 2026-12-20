@@ -488,7 +488,7 @@ describe("SqliteHttpAuditHeadService", () => {
         hadPreviousTarget: true,
         phase: "previous-moved",
         manifest
-      }) + "\\n");
+      }) + "\n");
 
       await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
         status: "completed",

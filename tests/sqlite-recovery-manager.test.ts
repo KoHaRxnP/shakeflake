@@ -220,8 +220,9 @@ describe("SQLite recovery manager diagnostics", () => {
     const fs = await import("node:fs/promises");
     const { createHash, randomUUID } = await import("node:crypto");
     const targetPath = join(directory, "target.sqlite");
-    const stagedPath = join(directory, ".target.sqlite.restore-" + randomUUID() + ".tmp");
-    const rollbackPath = targetPath + ".rollback-" + randomUUID() + ".sqlite";
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
     const original = new DatabaseSync(rollbackPath);
     original.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
     original.close();

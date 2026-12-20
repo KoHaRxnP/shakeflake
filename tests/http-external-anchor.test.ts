@@ -12,7 +12,8 @@ function createService() {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const method = init.method ?? "GET";
     const headers = new Headers(init.headers);
-    requests.push({ method, headers, body: typeof init.body === "string" ? init.body : undefined });
+    const requestBody = typeof init.body === "string" ? { body: init.body } : {};
+    requests.push({ method, headers, ...requestBody });
     const match = url.pathname.match(/\/v1\/audit-heads\/([^/]+)(?:\/compare-and-swap)?$/);
     if (!match) return new Response(null, { status: 404 });
     const logId = decodeURIComponent(match[1]!);

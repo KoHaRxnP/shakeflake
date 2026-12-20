@@ -37,7 +37,7 @@ describe("SQLite filesystem lock inspection and stale release", () => {
     await expect(releaseStaleSqliteFilesystemLock({
       lockPath,
       expectedOwnerToken: "12345678-1234-4234-8234-123456789abc",
-      confirmation: "owner-process-confirmed-stopped"
+      confirmation: "all-cooperating-processes-confirmed-stopped"
     })).resolves.toMatchObject({ status: "missing" });
   });
 
@@ -47,7 +47,7 @@ describe("SQLite filesystem lock inspection and stale release", () => {
     await expect(releaseStaleSqliteFilesystemLock({
       lockPath,
       expectedOwnerToken: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-      confirmation: "owner-process-confirmed-stopped"
+      confirmation: "all-cooperating-processes-confirmed-stopped"
     })).resolves.toMatchObject({ status: "changed" });
     expect(existsSync(join(lockPath, "owner.json"))).toBe(true);
     expect((await inspectSqliteFilesystemLock(lockPath)).status).toBe("valid");
@@ -60,7 +60,7 @@ describe("SQLite filesystem lock inspection and stale release", () => {
     await expect(releaseStaleSqliteFilesystemLock({
       lockPath,
       expectedOwnerToken: token,
-      confirmation: "owner-process-confirmed-stopped"
+      confirmation: "all-cooperating-processes-confirmed-stopped"
     })).resolves.toMatchObject({ status: "released" });
     expect(existsSync(lockPath)).toBe(false);
     await expect(inspectSqliteFilesystemLock(lockPath)).resolves.toMatchObject({ status: "missing" });
@@ -73,7 +73,7 @@ describe("SQLite filesystem lock inspection and stale release", () => {
     await expect(releaseStaleSqliteFilesystemLock({
       lockPath,
       expectedOwnerToken: token,
-      confirmation: "owner-process-confirmed-stopped"
+      confirmation: "all-cooperating-processes-confirmed-stopped"
     })).resolves.toMatchObject({ status: "changed" });
     expect(readFileSync(join(lockPath, "unexpected.txt"), "utf8")).toBe("preserve");
     expect(existsSync(join(lockPath, "owner.json"))).toBe(true);

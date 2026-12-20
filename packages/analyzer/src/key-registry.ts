@@ -1521,12 +1521,19 @@ export async function verifyRegistryAuditHeadReceiptsAgainstLog(
   log: VerificationKeyRegistryAuditLog,
   authorityRegistry: VerificationKeyRegistry,
   policy: VerificationTrustPolicy = {},
-  options: { readonly expectedHeadReceiptDigest?: string; readonly expectedLogId?: string } = {}
+  options: {
+    readonly expectedHeadReceiptDigest?: string;
+    readonly expectedLogId?: string;
+    readonly evaluateSignerAtCheckpointTime?: boolean;
+  } = {}
 ): Promise<RegistryAuditHeadReceiptVerification> {
   const chain = await verifyRegistryAuditHeadReceiptChain(receipts, authorityRegistry, policy, options);
   if (chain.status !== "valid") return chain;
   const receipt = receipts[receipts.length - 1]!;
-  const logCheck = await verifyVerificationKeyRegistryAuditLogWithRegistry(log, authorityRegistry, policy);
+  const logCheck = await verifyVerificationKeyRegistryAuditLogWithRegistry(
+    log, authorityRegistry, policy,
+    { evaluateSignerAtCheckpointTime: options.evaluateSignerAtCheckpointTime }
+  );
   if (logCheck.status !== "valid" || logCheck.entryCount !== receipt.entryCount ||
       logCheck.headCheckpointDigest !== receipt.headCheckpointDigest) {
     return Object.freeze({

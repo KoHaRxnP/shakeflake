@@ -156,3 +156,6 @@ Do not describe Shakeflake as fully IPA/extIPA compliant until each row has expl
 
 
 | Explicit SQLite rollback | Initial implementation | `rollbackSqliteBackup(target, rollbackPath)` and recovery-manager `rollback()` require an exact UUID-named rollback file beside the target, verify SQLite integrity, create a temporary digest manifest, and use the existing staged restore journal and target lock. The selected rollback source remains intact; the current target is retained as a new rollback candidate. Recovery uses the existing explicit restore recovery API. Digest is generated at operation time and does not establish historical authenticity. |
+
+
+| SQLite rollback source object validation | Initial implementation | Explicit rollback uses `lstat` under the target operation lock and accepts only a regular file before SQLite integrity and digest validation. A symlink with a syntactically valid rollback filename is rejected and preserved. The lock is cooperative and cannot prevent mutation by non-cooperating filesystem actors. |

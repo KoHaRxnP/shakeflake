@@ -211,7 +211,7 @@ async function writeRestoreJournal(
 ): Promise<DirectorySyncStatus> {
   const temporary = path + ".tmp-" + randomUUID();
   try {
-    await writeFile(temporary, JSON.stringify(journal) + "\\n", { flag: "wx" });
+    await writeFile(temporary, JSON.stringify(journal) + "\n", { flag: "wx" });
     await syncFile(temporary);
     if (options.createOnly) {
       // link() publishes the fully synced file atomically without replacing an

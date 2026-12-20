@@ -1121,7 +1121,9 @@ describe("inventory sequence analysis", () => {
         logId: "shakeflake-test-log", createdAt: "2026-12-20T10:30:00.000Z",
         previousReceiptDigest: (await verifyRegistryAuditHeadReceiptChain(
           [receipt0], authority
-        )).headReceiptDigest
+        )).headReceiptDigest,
+        policy: { revocationMode: "effective-time" },
+        evaluateSignerAtCheckpointTime: true
       }
     );
     const receiptChain = [receipt0, receipt1];
@@ -1132,7 +1134,10 @@ describe("inventory sequence analysis", () => {
     expect(await verifyRegistryAuditHeadReceiptsAgainstLog(
       receiptChain, restored, rotatedAuthority,
       { revocationMode: "effective-time" },
-      { expectedHeadReceiptDigest: receiptDigest, expectedLogId: "shakeflake-test-log" }
+      {
+        expectedHeadReceiptDigest: receiptDigest, expectedLogId: "shakeflake-test-log",
+        evaluateSignerAtCheckpointTime: true
+      }
     )).toMatchObject({ status: "valid", receiptCount: 2, verifiedReceiptCount: 2 });
     const encodedReceipt = serializeRegistryAuditHeadReceipt(receipt1);
     expect(deserializeRegistryAuditHeadReceipt(encodedReceipt)).toEqual(receipt1);

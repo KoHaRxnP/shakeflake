@@ -917,4 +917,48 @@ describe("inventory sequence analysis", () => {
     expect(historical).toMatchObject({ status: "valid", verifiedCheckpointCount: 3 });
   });
 
+
+  it("checks each checkpoint against its historical registry snapshot and rejects history regression", async () => {
+    const {
+      createVerificationKeyRegistry, createVerificationKeyRegistryCheckpoint,
+      verifyVerificationKeyRegistryCheckpoint, verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots,
+      revokeVerificationKey
+    } = await import("../packages/analyzer/src/key-registry.js");
+    const authority = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const subjectKey = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const initial = createVerificationKeyRegistry([{
+      keyId: "snapshot-subject", publicKey: subjectKey.publicKey,
+      purposes: ["verification-report-signing"], trust: "trusted"
+    }]);
+    const first = await createVerificationKeyRegistryCheckpoint(
+      initial, authority.privateKey, "snapshot-authority",
+      { createdAt: "2026-12-20T07:00:00.000Z" }
+    );
+    const firstVerified = await verifyVerificationKeyRegistryCheckpoint(first, initial, authority.publicKey);
+    if (firstVerified.status !== "valid") throw new Error("Expected first snapshot checkpoint.");
+    const updated = revokeVerificationKey(initial, "snapshot-subject", {
+      revokedAt: "2026-12-20T08:00:00.000Z", reason: "Snapshot history test"
+    });
+    const second = await createVerificationKeyRegistryCheckpoint(
+      updated, authority.privateKey, "snapshot-authority",
+      { createdAt: "2026-12-20T09:00:00.000Z", previousCheckpointDigest: firstVerified.checkpointDigest }
+    );
+    const secondVerified = await verifyVerificationKeyRegistryCheckpoint(second, updated, authority.publicKey);
+    if (secondVerified.status !== "valid") throw new Error("Expected second snapshot checkpoint.");
+    expect(await verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
+      [first, second], [initial, updated], authority.publicKey,
+      { expectedHeadCheckpointDigest: secondVerified.checkpointDigest }
+    )).toMatchObject({ status: "valid", verifiedCheckpointCount: 2 });
+    expect((await verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
+      [first, second], [updated], authority.publicKey
+    )).status).toBe("snapshot-count-mismatch");
+    expect((await verifyVerificationKeyRegistryCheckpointChainAgainstSnapshots(
+      [first, second], [updated, initial], authority.publicKey
+    )).status).toBe("registry-mismatch");
+  });
+
 });

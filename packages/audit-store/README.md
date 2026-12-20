@@ -5,8 +5,8 @@
 
 ## Runtime
 
-- Node.js 22.13 or newer with the built-in `node:sqlite` module.
-- The caller owns the SQLite database connection and key custody.
+- Node.js 22.16.0 or newer with the built-in `node:sqlite` module.
+- The caller owns the SQLite database connection and key custody. The package's workspace engine minimum is Node.js `>=22.16.0`.
 - No private keys are stored by this package.
 
 ## Basic use

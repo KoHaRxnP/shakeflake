@@ -211,6 +211,64 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(await fs.readFile(unrelated, "utf8")).toBe("keep");
   });
 
+  it("can retry recovery after rollback-candidate validation fails and the candidate is repaired", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { createHash, randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(rollbackPath, "temporarily-invalid-rollback");
+    await fs.writeFile(stagedPath, "staged-replacement");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "a".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    const before = await Promise.all([fs.readFile(rollbackPath), fs.readFile(stagedPath), fs.readFile(journalPath)]);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath,
+      reason: "The retained rollback candidate failed SQLite integrity validation; no files were changed."
+    });
+    const after = await Promise.all([fs.readFile(rollbackPath), fs.readFile(stagedPath), fs.readFile(journalPath)]);
+    for (let index = 0; index < before.length; index++) expect(after[index]).toEqual(before[index]);
+    await expect(fs.access(targetPath)).rejects.toThrow();
+
+    const repaired = new DatabaseSync(rollbackPath);
+    repaired.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('repaired-original');");
+    repaired.close();
+    const repairedBytes = await fs.readFile(rollbackPath);
+    const result = await manager.recover(targetPath);
+    expect(result).toMatchObject({ status: "rolled-back", rollbackPath: null, reason: null });
+    const recovered = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(recovered.prepare("SELECT value FROM sample").get()).toEqual({ value: "repaired-original" });
+    } finally { recovered.close(); }
+    expect(await fs.readFile(targetPath)).toEqual(repairedBytes);
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+    await expect(fs.access(journalPath)).rejects.toThrow();
+    await expect(fs.access(stagedPath)).rejects.toThrow();
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+    expect(await fs.readFile(targetPath)).toEqual(repairedBytes);
+  });
+
   it("rejects a symbolic link even when its name matches a rollback filename", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const actualPath = join(directory, "actual.sqlite");

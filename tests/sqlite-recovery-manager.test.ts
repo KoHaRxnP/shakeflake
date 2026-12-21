@@ -449,7 +449,22 @@ describe("SQLite recovery manager diagnostics", () => {
     const entries = await fs.readdir(directory);
     const preserved = entries.filter(name => name.startsWith("target.sqlite.recovery-conflict-"));
     expect(preserved).toHaveLength(1);
-    expect(await fs.readFile(join(directory, preserved[0]!), "utf8")).toBe("unexpected target occupant");
+    const conflictPath = join(directory, preserved[0]!);
+    const conflictBytes = await fs.readFile(conflictPath);
+    const recoveredBytes = await fs.readFile(targetPath);
+    const rollbackFiles = await manager.inspect(targetPath);
+    expect(rollbackFiles.rollbackFiles).toHaveLength(0);
+
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "nothing-to-recover",
+      rollbackPath: null,
+      reason: null
+    });
+    expect(await fs.readFile(conflictPath)).toEqual(conflictBytes);
+    expect(await fs.readFile(targetPath)).toEqual(recoveredBytes);
+    await expect(fs.access(targetPath + ".restore-journal.json")).rejects.toThrow();
+    expect((await fs.readdir(directory)).filter(name => name.startsWith("target.sqlite.recovery-conflict-")))
+      .toEqual([preserved[0]]);
   });
 
 

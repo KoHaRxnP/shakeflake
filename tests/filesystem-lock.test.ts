@@ -102,6 +102,40 @@ describe("SQLite filesystem lock inspection and stale release", () => {
     expect(existsSync(join(lockPath, "owner.json"))).toBe(true);
   });
 
+  it.skipIf(process.platform === "win32")("rejects a symlinked lock directory", async () => {
+    const directory = temporaryDirectory();
+    const realLock = join(directory, "real.lock");
+    const linkedLock = join(directory, "linked.lock");
+    writeOwner(realLock);
+    symlinkSync(realLock, linkedLock, "dir");
+    await expect(inspectSqliteFilesystemLock(linkedLock)).resolves.toMatchObject({ status: "malformed" });
+    await expect(releaseStaleSqliteFilesystemLock({
+      lockPath: linkedLock,
+      expectedOwnerToken: "12345678-1234-4234-8234-123456789abc",
+      confirmation: "all-cooperating-processes-confirmed-stopped"
+    })).resolves.toMatchObject({ status: "changed" });
+    expect(existsSync(join(realLock, "owner.json"))).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("preserves a substituted owner symlink when releasing an active lock", async () => {
+    const directory = temporaryDirectory();
+    const lockPath = join(directory, "operation.lock");
+    const externalOwner = join(directory, "external-owner.json");
+    writeFileSync(externalOwner, JSON.stringify({
+      format: "shakeflake-filesystem-lock",
+      version: 1,
+      token: "12345678-1234-4234-8234-123456789abc",
+      pid: 12345,
+      createdAt: "2026-12-20T00:00:00.000Z"
+    }));
+    await expect(withSqliteFilesystemLock(lockPath, async () => {
+      rmSync(join(lockPath, "owner.json"));
+      symlinkSync(externalOwner, join(lockPath, "owner.json"));
+    })).rejects.toThrow(/ownership changed|unreadable/);
+    expect(existsSync(externalOwner)).toBe(true);
+    expect(existsSync(join(lockPath, "owner.json"))).toBe(true);
+  });
+
   it("continues to release a normally owned lock through the lock helper", async () => {
     const lockPath = join(temporaryDirectory(), "operation.lock");
     await expect(withSqliteFilesystemLock(lockPath, async () => "ok")).resolves.toBe("ok");

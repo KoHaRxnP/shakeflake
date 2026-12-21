@@ -721,4 +721,50 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(fs.access(orphanJournalTemp)).rejects.toThrow();
   });
 
+
+  it("clears a prepared restore when no previous target existed and installation never began", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(stagedPath, "verified staging candidate");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "a".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: false,
+      phase: "prepared",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      targetPath,
+      rollbackPath: null,
+      reason: null
+    });
+    await expect(fs.access(targetPath)).rejects.toThrow();
+    await expect(fs.access(stagedPath)).rejects.toThrow();
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+    await expect(fs.access(journalPath)).rejects.toThrow();
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "nothing-to-recover"
+    });
+    await expect(fs.access(targetPath)).rejects.toThrow();
+  });
+
 });

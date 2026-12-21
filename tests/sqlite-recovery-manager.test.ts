@@ -245,7 +245,7 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(manager.recover(targetPath)).resolves.toMatchObject({
       status: "manual-intervention",
       rollbackPath,
-      reason: "Rollback candidate exists but is not a regular file; refusing to replace it."
+      reason: "The retained rollback candidate failed SQLite integrity validation; no files were changed."
     });
     const after = await Promise.all([fs.readFile(rollbackPath), fs.readFile(stagedPath), fs.readFile(journalPath)]);
     for (let index = 0; index < before.length; index++) expect(after[index]).toEqual(before[index]);

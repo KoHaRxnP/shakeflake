@@ -377,6 +377,8 @@ function isRestoreJournal(value: unknown, targetPath: string): value is SqliteRe
 
 async function matchesManifest(path: string, manifest: SqliteBackupManifest): Promise<boolean> {
   try {
+    const entry = await lstat(path);
+    if (!entry.isFile()) return false;
     if (await hashFile(path) !== manifest.sha256) return false;
     await assertSqliteIntegrityStable(path, manifest.sha256);
     return true;
@@ -427,8 +429,16 @@ async function recoverSqliteBackupRestoreUnlocked(
   const rollbackExists = await exists(journal.rollbackPath);
   const stagedExists = await exists(journal.stagedPath);
   try {
-    if (targetExists) await assertRegularFileOrAbsent(target, "Recovery target");
     if (rollbackExists) await assertRegularFileOrAbsent(journal.rollbackPath, "Rollback candidate");
+    if (targetExists) {
+      const targetEntry = await lstat(target);
+      // An unexpected target occupant can be moved aside without following it
+      // when a validated rollback candidate exists. Without that rollback,
+      // never accept a symlink or directory as the installed database.
+      if (!targetEntry.isFile() && !(journal.hadPreviousTarget && rollbackExists)) {
+        throw new Error("Recovery target exists but is not a regular file.");
+      }
+    }
   } catch (error) {
     return Object.freeze({
       status: "manual-intervention",

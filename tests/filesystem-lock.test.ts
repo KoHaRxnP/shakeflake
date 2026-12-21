@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -76,6 +76,29 @@ describe("SQLite filesystem lock inspection and stale release", () => {
       confirmation: "all-cooperating-processes-confirmed-stopped"
     })).resolves.toMatchObject({ status: "changed" });
     expect(readFileSync(join(lockPath, "unexpected.txt"), "utf8")).toBe("preserve");
+    expect(existsSync(join(lockPath, "owner.json"))).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("rejects a symlinked owner record without reading its target", async () => {
+    const directory = temporaryDirectory();
+    const lockPath = join(directory, "operation.lock");
+    mkdirSync(lockPath);
+    const externalOwner = join(directory, "external-owner.json");
+    writeFileSync(externalOwner, JSON.stringify({
+      format: "shakeflake-filesystem-lock",
+      version: 1,
+      token: "12345678-1234-4234-8234-123456789abc",
+      pid: 12345,
+      createdAt: "2026-12-20T00:00:00.000Z"
+    }));
+    symlinkSync(externalOwner, join(lockPath, "owner.json"));
+    await expect(inspectSqliteFilesystemLock(lockPath)).resolves.toMatchObject({ status: "malformed" });
+    await expect(releaseStaleSqliteFilesystemLock({
+      lockPath,
+      expectedOwnerToken: "12345678-1234-4234-8234-123456789abc",
+      confirmation: "all-cooperating-processes-confirmed-stopped"
+    })).resolves.toMatchObject({ status: "changed" });
+    expect(existsSync(externalOwner)).toBe(true);
     expect(existsSync(join(lockPath, "owner.json"))).toBe(true);
   });
 

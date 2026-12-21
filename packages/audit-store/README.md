@@ -130,3 +130,22 @@ SHA-256 hashing opens the candidate once and reads through that file descriptor 
 Before running SQLite's path-based `PRAGMA quick_check(1)`, validation computes a SHA-256 digest through an opened file descriptor; it computes the digest again afterward and requires the bytes to match. Where a trusted manifest or previously captured candidate digest exists, the pre-check digest must also match that expected value. Restore staging, manifest verification, rollback recovery, and rollback-file inspection use this check to bind the structural integrity result to the expected bytes across the check interval.
 
 This detects ordinary replacement or mutation during `quick_check`, but it does not turn the pathname-based SQLite open into a descriptor-bound operation or provide an immutable filesystem snapshot. A hostile actor can still race namespace changes outside the bracket, and the final check is not a kernel-enforced lock. Keep storage access-restricted and quiescent; this is defense in depth, not hostile-local-actor protection.
+
+
+### Descriptor-bound SQLite verification: API investigation
+
+The current implementation deliberately does not claim that Node's built-in SQLite integrity check is bound to the same operating-system file descriptor used for hashing.
+
+The supported `node:sqlite` constructor accepts a database path as a string, Buffer, or URL; it does not accept a Node `FileHandle` or an already-open OS descriptor. SQLite's underlying `sqlite3_open_v2()` interface likewise accepts a filename and optional VFS name, not a file descriptor. A true descriptor-bound implementation would therefore require a custom SQLite VFS/native integration (or a platform-specific mechanism), neither of which is part of this portable Node.js package today.
+
+SQLite URI filenames do not solve this: their path still names a file for the VFS to open. In particular, `immutable=1` is not a safe substitute for descriptor binding. It tells SQLite that the underlying file cannot change and causes SQLite to skip file locking and change detection; using it when the file can change may produce incorrect results or corruption errors.
+
+Node's `database.serialize()` and `database.deserialize()` APIs are not a compatible fallback for this package's declared Node.js `>=22.16.0` runtime: the documented APIs were added in Node.js v26.1.0. They operate on an in-memory database representation and do not make the existing path-based backup/restore operations descriptor-bound.
+
+Accordingly, Shakeflake retains the portable digest-before / path-based `quick_check` / digest-after defense-in-depth check and documents its residual race. Do not add a Linux-only `/proc/self/fd` workaround or `immutable=1` shortcut to the cross-platform default. A future stronger implementation should be a separately designed native/VFS adapter with explicit platform support and conformance tests.
+
+References:
+- Node.js SQLite constructor and supported path types: https://nodejs.org/api/sqlite.html#new-databasepath-options
+- Node.js SQLite serialize/deserialize version history: https://nodejs.org/api/sqlite.html#databaseserializedbname and https://nodejs.org/api/sqlite.html#databasedeserializebuffer-options
+- SQLite open API and VFS parameter: https://www.sqlite.org/c3ref/open.html
+- SQLite URI paths and immutable semantics: https://www.sqlite.org/uri.html

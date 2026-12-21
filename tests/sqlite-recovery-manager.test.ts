@@ -767,4 +767,48 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(fs.access(targetPath)).rejects.toThrow();
   });
 
+
+  it("fails closed when neither the installed target nor a prior rollback candidate exists", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(stagedPath, "staged candidate");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "b".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+    const before = await Promise.all([fs.readFile(stagedPath), fs.readFile(journalPath)]);
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      targetPath,
+      rollbackPath: null,
+      reason: "Neither the installed target nor a safe rollback state could be established."
+    });
+    const after = await Promise.all([fs.readFile(stagedPath), fs.readFile(journalPath)]);
+    expect(after[0]).toEqual(before[0]);
+    expect(after[1]).toEqual(before[1]);
+    await expect(fs.access(targetPath)).rejects.toThrow();
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+  });
+
 });

@@ -70,6 +70,54 @@ describe("SQLite recovery manager diagnostics", () => {
     }
   });
 
+  it("rejects recovery while another target operation owns the lock without changing recovery artifacts", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const targetPath = join(directory, "target.sqlite");
+    const stagedPath = join(directory, ".target.sqlite.restore-12345678-1234-1234-1234-123456789abc.tmp");
+    const rollbackPath = targetPath + ".rollback-12345678-1234-1234-1234-123456789abc.sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('preserve');");
+    target.close();
+    await fs.writeFile(stagedPath, "staged-candidate");
+    await fs.writeFile(rollbackPath, "rollback-candidate");
+    await fs.writeFile(journalPath, '{"format":"shakeflake-sqlite-restore-journal","version":1');
+    const artifactPaths = [targetPath, stagedPath, rollbackPath, journalPath];
+    const before = await Promise.all(artifactPaths.map(path => fs.readFile(path)));
+
+    const lockPath = resolve(targetPath) + ".shakeflake-operation.lock";
+    let release!: () => void;
+    let acquired!: () => void;
+    const ready = new Promise<void>(resolveReady => { acquired = resolveReady; });
+    const gate = new Promise<void>(resolveGate => { release = resolveGate; });
+    const operation = withSqliteFilesystemLock(lockPath, async () => {
+      acquired();
+      await gate;
+    });
+    const manager = new SqliteRecoveryManager(directory);
+    try {
+      await ready;
+      await expect(manager.recover(targetPath)).rejects.toThrow(/conflicting Shakeflake filesystem operation lock/);
+      const after = await Promise.all(artifactPaths.map(path => fs.readFile(path)));
+      for (let index = 0; index < before.length; index++) {
+        expect(after[index]).toEqual(before[index]);
+      }
+    } finally {
+      release();
+      await operation;
+    }
+
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      reason: "Restore journal is unreadable."
+    });
+    const final = await Promise.all(artifactPaths.map(path => fs.readFile(path)));
+    for (let index = 0; index < before.length; index++) {
+      expect(final[index]).toEqual(before[index]);
+    }
+  });
+
   it("rejects an empty target path instead of silently omitting target diagnostics", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const manager = new SqliteRecoveryManager(directory);

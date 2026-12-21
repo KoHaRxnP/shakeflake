@@ -857,4 +857,93 @@ describe("SQLite recovery manager diagnostics", () => {
     expect((await fs.stat(journalPath)).isDirectory()).toBe(true);
   });
 
+
+  it("preserves a valid original target when recovery finds the prepared phase before the target move", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original-before-move');");
+    target.close();
+    await fs.writeFile(stagedPath, "staged replacement");
+    const targetBytes = await fs.readFile(targetPath);
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "c".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "prepared",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      targetPath,
+      rollbackPath: null,
+      reason: null
+    });
+    expect(await fs.readFile(targetPath)).toEqual(targetBytes);
+    await expect(fs.access(stagedPath)).rejects.toThrow();
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+    await expect(fs.access(journalPath)).rejects.toThrow();
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+    expect(await fs.readFile(targetPath)).toEqual(targetBytes);
+  });
+
+  it("preserves an invalid original target and prepared journal for manual intervention", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(targetPath, "invalid original target");
+    await fs.writeFile(stagedPath, "staged replacement");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "d".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "prepared",
+      manifest
+    }) + "\n");
+    const before = await Promise.all([fs.readFile(targetPath), fs.readFile(stagedPath), fs.readFile(journalPath)]);
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null,
+      reason: "The original target is not a valid SQLite database; the prepared journal was preserved."
+    });
+    const after = await Promise.all([fs.readFile(targetPath), fs.readFile(stagedPath), fs.readFile(journalPath)]);
+    for (let index = 0; index < before.length; index++) expect(after[index]).toEqual(before[index]);
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+  });
+
 });

@@ -761,6 +761,108 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it("recovers the prepared journal when the previous target moved before the phase update", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-prepared-move-crash-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      source.prepare("INSERT INTO sample VALUES (?)").run("new-state");
+      await backupSqliteDatabase(source, backupPath);
+      const manifest = await verifySqliteBackup(backupPath);
+
+      const previous = new DatabaseSync(targetPath);
+      previous.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      previous.prepare("INSERT INTO sample VALUES (?)").run("previous-state");
+      previous.close();
+
+      // Simulate termination after target -> rollback rename, but before the
+      // journal could advance from prepared to previous-moved.
+      renameSync(targetPath, rollbackPath);
+      writeFileSync(stagedPath, "staged candidate");
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "prepared",
+        manifest
+      }));
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "rolled-back",
+        rollbackPath: null,
+        reason: null
+      });
+      const restored = new DatabaseSync(targetPath, { readOnly: true });
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "previous-state" });
+      restored.close();
+      expect(existsSync(rollbackPath)).toBe(false);
+      expect(existsSync(stagedPath)).toBe(false);
+      expect(existsSync(journalPath)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("recognizes an installed backup when termination precedes the installed journal update", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-installed-crash-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      source.prepare("INSERT INTO sample VALUES (?)").run("installed-state");
+      await backupSqliteDatabase(source, backupPath);
+      const manifest = await verifySqliteBackup(backupPath);
+
+      const previous = new DatabaseSync(rollbackPath);
+      previous.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      previous.prepare("INSERT INTO sample VALUES (?)").run("previous-state");
+      previous.close();
+
+      // The staged file has already been renamed to target, while the durable
+      // journal still says previous-moved.
+      renameSync(backupPath, targetPath);
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: true,
+        phase: "previous-moved",
+        manifest
+      }));
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "completed",
+        rollbackPath,
+        reason: null
+      });
+      const restored = new DatabaseSync(targetPath, { readOnly: true });
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "installed-state" });
+      restored.close();
+      expect(existsSync(rollbackPath)).toBe(true);
+      expect(existsSync(journalPath)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("restores a verified backup through staging and retains the previous database", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-restore-"));
     const sourcePath = join(directory, "source.sqlite");

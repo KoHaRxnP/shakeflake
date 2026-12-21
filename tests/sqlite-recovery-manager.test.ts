@@ -811,4 +811,50 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(fs.access(rollbackPath)).rejects.toThrow();
   });
 
+
+  it("fails closed when the restore journal path is a directory and preserves all artifacts", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original-target');");
+    target.close();
+    const rollback = new DatabaseSync(rollbackPath);
+    rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('rollback-candidate');");
+    rollback.close();
+    await fs.writeFile(stagedPath, "staged bytes");
+    await fs.mkdir(journalPath);
+    const journalMarker = join(journalPath, "preserve-me.txt");
+    await fs.writeFile(journalMarker, "journal directory contents");
+    const before = await Promise.all([
+      fs.readFile(targetPath),
+      fs.readFile(stagedPath),
+      fs.readFile(rollbackPath),
+      fs.readFile(journalMarker)
+    ]);
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      targetPath,
+      rollbackPath: null,
+      reason: "Restore journal is unreadable."
+    });
+    const after = await Promise.all([
+      fs.readFile(targetPath),
+      fs.readFile(stagedPath),
+      fs.readFile(rollbackPath),
+      fs.readFile(journalMarker)
+    ]);
+    for (let index = 0; index < before.length; index++) {
+      expect(after[index]).toEqual(before[index]);
+    }
+    expect((await fs.stat(journalPath)).isDirectory()).toBe(true);
+  });
+
 });

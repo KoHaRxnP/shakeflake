@@ -126,6 +126,23 @@ async function assertSqliteIntegrity(path: string): Promise<void> {
 }
 
 /**
+ * Bracket SQLite's path-based quick_check with descriptor-based digests.
+ * This detects ordinary replacement or mutation during the check, but is not
+ * an atomic snapshot: hostile namespace changes can still race the final check.
+ */
+async function assertSqliteIntegrityStable(path: string, expectedDigest?: string): Promise<void> {
+  const before = await hashFile(path);
+  if (expectedDigest !== undefined && before !== expectedDigest) {
+    throw new Error("SQLite database SHA-256 digest does not match the expected value.");
+  }
+  await assertSqliteIntegrity(path);
+  const after = await hashFile(path);
+  if (after !== before) {
+    throw new Error("SQLite database changed while its integrity check was running.");
+  }
+}
+
+/**
  * Create a consistent SQLite online backup, verify SQLite integrity, and write
  * a SHA-256 sidecar manifest. The manifest detects later byte-level changes;
  * it is not signed and must be stored in a separately trusted location if an
@@ -156,7 +173,7 @@ export async function backupSqliteDatabase(
     if (!Number.isSafeInteger(pagesCopied) || pagesCopied < 0) {
       throw new Error("SQLite backup returned an invalid page count.");
     }
-    await assertSqliteIntegrity(databaseTemporaryPath);
+    await assertSqliteIntegrityStable(databaseTemporaryPath);
     await syncFile(databaseTemporaryPath);
     const sha256 = await hashFile(databaseTemporaryPath);
     const backupManifest: SqliteBackupManifest = Object.freeze({
@@ -220,7 +237,7 @@ export async function verifySqliteBackup(
   if (actualDigest !== parsed.sha256) {
     throw new Error("SQLite backup SHA-256 digest does not match its manifest.");
   }
-  await assertSqliteIntegrity(destinationPath);
+  await assertSqliteIntegrityStable(destinationPath, parsed.sha256);
   return Object.freeze({ ...parsed });
 }
 
@@ -331,7 +348,7 @@ function isRestoreJournal(value: unknown, targetPath: string): value is SqliteRe
 async function matchesManifest(path: string, manifest: SqliteBackupManifest): Promise<boolean> {
   try {
     if (await hashFile(path) !== manifest.sha256) return false;
-    await assertSqliteIntegrity(path);
+    await assertSqliteIntegrityStable(path, manifest.sha256);
     return true;
   } catch {
     return false;
@@ -398,7 +415,7 @@ async function recoverSqliteBackupRestoreUnlocked(
     // a directory or truncated file) merely because the rollback name exists.
     // Validate before deleting or renaming anything so failure is non-mutating.
     try {
-      await assertSqliteIntegrity(journal.rollbackPath);
+      await assertSqliteIntegrityStable(journal.rollbackPath);
     } catch {
       return Object.freeze({
         status: "manual-intervention",
@@ -421,7 +438,7 @@ async function recoverSqliteBackupRestoreUnlocked(
       }
       await rename(journal.rollbackPath, target);
       await syncDirectory(dirname(target));
-      await assertSqliteIntegrity(target);
+      await assertSqliteIntegrityStable(target);
     } catch {
       // Keep the journal and all remaining files so the caller can repair the
       // filesystem condition and retry recovery without losing either candidate.
@@ -444,7 +461,7 @@ async function recoverSqliteBackupRestoreUnlocked(
   // In the prepared phase the old target has not yet been moved. Its continued
   // presence with no rollback file is therefore a safe pre-install state.
   if (journal.hadPreviousTarget && targetExists && !rollbackExists && journal.phase === "prepared") {
-    try { await assertSqliteIntegrity(target); }
+    try { await assertSqliteIntegrityStable(target); }
     catch {
       return Object.freeze({
         status: "manual-intervention", targetPath: target, rollbackPath: null,
@@ -462,7 +479,7 @@ async function recoverSqliteBackupRestoreUnlocked(
   // but failed before deleting its journal. With no rollback file left, a valid
   // target is the only remaining database; retain it and clear the stale journal.
   if (journal.hadPreviousTarget && targetExists && !rollbackExists && journal.phase === "previous-moved") {
-    try { await assertSqliteIntegrity(target); }
+    try { await assertSqliteIntegrityStable(target); }
     catch {
       return Object.freeze({
         status: "manual-intervention", targetPath: target, rollbackPath: null,
@@ -618,7 +635,7 @@ async function restoreSqliteBackupUnlocked(
     if (await hashFile(stagedPath) !== manifest.sha256) {
       throw new Error("Staged SQLite backup SHA-256 digest does not match the verified manifest snapshot.");
     }
-    await assertSqliteIntegrity(stagedPath);
+    await assertSqliteIntegrityStable(stagedPath);
     hadPreviousTarget = await exists(target);
     const journal: SqliteRestoreJournal = Object.freeze({
       format: "shakeflake-sqlite-restore-journal",
@@ -645,7 +662,7 @@ async function restoreSqliteBackupUnlocked(
     try {
       await rename(stagedPath, target);
       await syncDirectory(targetDirectory);
-      await assertSqliteIntegrity(target);
+      await assertSqliteIntegrityStable(target);
       await writeRestoreJournal(journalPath, Object.freeze({ ...journal, phase: "installed" }));
     } catch (restoreError) {
       // Do not perform a second, best-effort rollback here: if unlink/rename
@@ -702,7 +719,7 @@ export function rollbackSqliteBackup(
     if (!sourceStat.isFile()) {
       throw new Error("Rollback source must be a regular file; symbolic links and other filesystem objects are not accepted.");
     }
-    await assertSqliteIntegrity(source);
+    await assertSqliteIntegrityStable(source);
     const digest = await hashFile(source);
     const manifestPath = join(dirname(target), "." + basename(target) + ".rollback-manifest-" + randomUUID() + ".tmp");
     const manifest: SqliteBackupManifest = Object.freeze({
@@ -768,7 +785,7 @@ export async function listSqliteRollbackFiles(
     let sizeBytes: number | null = null;
     try { sizeBytes = (await stat(path)).size; } catch { /* report validation failure below */ }
     try {
-      await assertSqliteIntegrity(path);
+      await assertSqliteIntegrityStable(path);
       const sha256 = await hashFile(path);
       return Object.freeze({ path, status: "valid" as const, sizeBytes, sha256, error: null });
     } catch (error) {

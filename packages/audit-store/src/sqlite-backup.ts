@@ -484,6 +484,7 @@ async function recoverSqliteBackupRestoreUnlocked(
       // available and the journal plus rollback candidate allow a safe retry.
       if (targetExists) {
         preservedTargetPath = target + ".recovery-conflict-" + randomUUID() + ".sqlite";
+        await assertPathAbsent(preservedTargetPath, "Recovery conflict destination");
         await rename(target, preservedTargetPath);
         await syncDirectory(dirname(target));
       }

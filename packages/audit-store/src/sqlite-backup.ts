@@ -30,6 +30,18 @@ function assertPath(value: string, name: string): void {
 
 type DirectorySyncStatus = "synced" | "unsupported";
 
+/** Publish a fully written same-filesystem file without replacing an existing entry. */
+async function publishFileNoReplace(temporaryPath: string, destinationPath: string): Promise<void> {
+  // link() atomically creates the destination name only when it is absent.
+  // Unlike rename(), it cannot silently replace an existing backup or manifest.
+  await link(temporaryPath, destinationPath);
+  try { await unlink(temporaryPath); }
+  catch {
+    // The destination is already published and authoritative. A leftover
+    // temporary hard link is harmless and can be inspected/cleaned separately.
+  }
+}
+
 async function syncFile(path: string): Promise<void> {
   const handle = await open(path, "r+");
   try { await handle.sync(); }
@@ -155,12 +167,11 @@ export async function backupSqliteDatabase(
 ): Promise<SqliteBackupResult> {
   assertPath(destinationPath, "destinationPath");
   assertPath(manifestPath, "manifestPath");
-  if (destinationPath === manifestPath) {
-    throw new TypeError("manifestPath must differ from destinationPath.");
-  }
-
   const destination = resolve(destinationPath);
   const manifestDestination = resolve(manifestPath);
+  if (destination === manifestDestination) {
+    throw new TypeError("manifestPath must differ from destinationPath.");
+  }
   const databaseTemporaryPath = join(dirname(destination), "." + basename(destination) + ".backup-" + randomUUID() + ".tmp");
   const manifestTemporaryPath = manifestDestination + ".tmp-" + randomUUID();
   let pagesCopied: number;
@@ -184,7 +195,7 @@ export async function backupSqliteDatabase(
       sha256
     });
 
-    await rename(databaseTemporaryPath, destination);
+    await publishFileNoReplace(databaseTemporaryPath, destination);
     databaseDirectorySync = await syncDirectory(dirname(destination));
 
     // Publish metadata only after the complete database is in place. An
@@ -192,7 +203,7 @@ export async function backupSqliteDatabase(
     // which verification and retention fail closed on.
     await writeFile(manifestTemporaryPath, JSON.stringify(backupManifest) + "\n", { flag: "wx" });
     await syncFile(manifestTemporaryPath);
-    await rename(manifestTemporaryPath, manifestDestination);
+    await publishFileNoReplace(manifestTemporaryPath, manifestDestination);
     manifestDirectorySync = await syncDirectory(dirname(manifestDestination));
 
     return Object.freeze({

@@ -56,11 +56,42 @@ async function syncDirectory(path: string): Promise<DirectorySyncStatus> {
 }
 
 async function hashFile(path: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) {
-    hash.update(chunk as Uint8Array);
+  // Hash the opened file descriptor rather than reopening the pathname through
+  // createReadStream(path). Compare the opened inode with the current directory
+  // entry and verify metadata again after reading to detect ordinary concurrent
+  // replacement or mutation during the digest operation.
+  const handle = await open(path, "r");
+  try {
+    const opened = await handle.stat({ bigint: true });
+    const entry = await lstat(path, { bigint: true });
+    if (!opened.isFile() || !entry.isFile()
+      || opened.dev !== entry.dev || opened.ino !== entry.ino) {
+      throw new Error("File changed during validation or is not a regular file.");
+    }
+
+    const hash = createHash("sha256");
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) break;
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+
+    const after = await handle.stat({ bigint: true });
+    const currentEntry = await lstat(path, { bigint: true });
+    if (!currentEntry.isFile()
+      || after.dev !== opened.dev || after.ino !== opened.ino
+      || currentEntry.dev !== opened.dev || currentEntry.ino !== opened.ino
+      || after.size !== opened.size || after.mtimeNs !== opened.mtimeNs
+      || after.ctimeNs !== opened.ctimeNs
+      || currentEntry.size !== opened.size || currentEntry.mtimeNs !== opened.mtimeNs
+      || currentEntry.ctimeNs !== opened.ctimeNs) {
+      throw new Error("File changed while its SHA-256 digest was being computed.");
+    }
+    return hash.digest("hex");
+  } finally {
+    await handle.close();
   }
-  return hash.digest("hex");
 }
 
 function isManifest(value: unknown): value is SqliteBackupManifest {

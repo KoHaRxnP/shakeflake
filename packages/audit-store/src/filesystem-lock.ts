@@ -194,27 +194,19 @@ export async function withSqliteFilesystemLock<T>(
   let releaseError: unknown;
   try {
     if (acquired) {
-      const raw = await readFile(ownerPath, "utf8");
-      let current: unknown;
-      try { current = JSON.parse(raw); }
-      catch { throw new Error("Filesystem lock owner record became unreadable; lock was preserved."); }
-      if (typeof current !== "object" || current === null
-        || (current as Record<string, unknown>).token !== owner.token) {
-        throw new Error("Filesystem lock ownership changed; lock was preserved.");
+      const current = await inspectSqliteFilesystemLock(absoluteLockPath);
+      if (current.status !== "valid" || current.owner.token !== owner.token) {
+        throw new Error("Filesystem lock ownership changed or became unreadable; lock was preserved.");
       }
       await unlink(ownerPath);
       await rmdir(absoluteLockPath);
       await syncDirectory(parent);
     } else {
-      // Only remove the directory if it is still empty or contains our owner file.
-      try {
-        const raw = await readFile(ownerPath, "utf8");
-        const current: unknown = JSON.parse(raw);
-        if (typeof current === "object" && current !== null
-          && (current as Record<string, unknown>).token === owner.token) {
-          await unlink(ownerPath);
-        }
-      } catch { /* preserve incomplete or unexpected lock state */ }
+      // Only remove the directory if it is still empty or contains our verified owner file.
+      const current = await inspectSqliteFilesystemLock(absoluteLockPath);
+      if (current.status === "valid" && current.owner.token === owner.token) {
+        await unlink(ownerPath);
+      }
       try { await rmdir(absoluteLockPath); } catch { /* preserve unexpected occupants */ }
     }
   } catch (error) {

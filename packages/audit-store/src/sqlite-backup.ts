@@ -426,6 +426,17 @@ async function recoverSqliteBackupRestoreUnlocked(
   const targetExists = await exists(target);
   const rollbackExists = await exists(journal.rollbackPath);
   const stagedExists = await exists(journal.stagedPath);
+  try {
+    if (targetExists) await assertRegularFileOrAbsent(target, "Recovery target");
+    if (rollbackExists) await assertRegularFileOrAbsent(journal.rollbackPath, "Rollback candidate");
+  } catch (error) {
+    return Object.freeze({
+      status: "manual-intervention",
+      targetPath: target,
+      rollbackPath: rollbackExists ? journal.rollbackPath : null,
+      reason: error instanceof Error ? error.message : "A recovery candidate is not a regular file."
+    });
+  }
 
   if (targetExists && await matchesManifest(target, journal.manifest)) {
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }

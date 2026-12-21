@@ -574,6 +574,54 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it.skipIf(process.platform === "win32")("does not follow or remove symlinked orphan cleanup candidates", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-orphan-symlink-"));
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const outsidePath = join(directory, "outside.txt");
+    const journalTemporary = targetPath + ".restore-journal.json.tmp-" + token;
+    try {
+      writeFileSync(outsidePath, "must remain untouched");
+      symlinkSync(outsidePath, stagedPath);
+      symlinkSync(outsidePath, journalTemporary);
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "nothing-to-recover",
+        targetPath
+      });
+      expect(lstatSync(stagedPath).isSymbolicLink()).toBe(true);
+      expect(lstatSync(journalTemporary).isSymbolicLink()).toBe(true);
+      expect(readFileSync(outsidePath, "utf8")).toBe("must remain untouched");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves orphan candidates when a malformed restore journal requires manual review", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-orphan-malformed-"));
+    const targetPath = join(directory, "target.sqlite");
+    const journalPath = targetPath + ".restore-journal.json";
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const journalTemporary = journalPath + ".tmp-" + token;
+    try {
+      writeFileSync(journalPath, "{ malformed");
+      writeFileSync(stagedPath, "preserve for manual review");
+      writeFileSync(journalTemporary, "preserve journal evidence");
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "manual-intervention",
+        targetPath
+      });
+      expect(readFileSync(stagedPath, "utf8")).toBe("preserve for manual review");
+      expect(readFileSync(journalTemporary, "utf8")).toBe("preserve journal evidence");
+      expect(readFileSync(journalPath, "utf8")).toBe("{ malformed");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("recognizes an installed backup before the installed journal phase is written", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-installed-window-"));
     const source = new DatabaseSync(":memory:");

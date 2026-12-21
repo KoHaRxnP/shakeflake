@@ -78,6 +78,10 @@ function isManifest(value: unknown): value is SqliteBackupManifest {
 }
 
 async function assertSqliteIntegrity(path: string): Promise<void> {
+  const pathStat = await lstat(path);
+  if (!pathStat.isFile()) {
+    throw new Error("SQLite database path must be a regular, non-symlink file.");
+  }
   const verification = new DatabaseSync(path, { readOnly: true });
   try {
     const rows = verification.prepare("PRAGMA quick_check(1)").all() as Array<{
@@ -261,7 +265,7 @@ async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise
 }
 
 async function exists(path: string): Promise<boolean> {
-  try { await access(path); return true; }
+  try { await lstat(path); return true; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
@@ -331,6 +335,8 @@ async function recoverSqliteBackupRestoreUnlocked(
 
   let parsed: unknown;
   try {
+    const journalStat = await lstat(journalPath);
+    if (!journalStat.isFile()) throw new Error("Restore journal is not a regular file.");
     parsed = JSON.parse(await readFile(journalPath, "utf8"));
   } catch {
     return Object.freeze({ status: "manual-intervention", targetPath: target, rollbackPath: null, reason: "Restore journal is unreadable." });

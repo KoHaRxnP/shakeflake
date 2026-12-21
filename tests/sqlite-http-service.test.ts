@@ -346,7 +346,32 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
-  it("never replaces an existing backup destination or manifest", async () => {\n    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-no-replace-"));\n    const sourceDb = new DatabaseSync(":memory:");\n    databases.push(sourceDb);\n    const existingBackup = join(directory, "existing.sqlite");\n    const existingManifest = join(directory, "manifest-collision.sqlite.manifest.json");\n    const manifestCollisionBackup = join(directory, "manifest-collision.sqlite");\n    try {\n      writeFileSync(existingBackup, "preserve-existing-database");\n      await expect(backupSqliteDatabase(sourceDb, existingBackup)).rejects.toMatchObject({ code: "EEXIST" });\n      expect(readFileSync(existingBackup, "utf8")).toBe("preserve-existing-database");\n      expect(existsSync(existingBackup + ".manifest.json")).toBe(false);\n\n      writeFileSync(existingManifest, "preserve-existing-manifest");\n      await expect(backupSqliteDatabase(sourceDb, manifestCollisionBackup)).rejects.toMatchObject({ code: "EEXIST" });\n      expect(readFileSync(existingManifest, "utf8")).toBe("preserve-existing-manifest");\n      // The database name was published before the manifest collision. It is\n      // deliberately left unmanifested instead of replacing trusted metadata.\n      expect(existsSync(manifestCollisionBackup)).toBe(true);\n      await expect(verifySqliteBackup(manifestCollisionBackup, existingManifest)).rejects.toThrow();\n    } finally {\n      rmSync(directory, { recursive: true, force: true });\n    }\n  });\n\n  it("rejects a SQLite backup whose bytes no longer match its manifest", async () => {
+  it("never replaces an existing backup destination or manifest", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-no-replace-"));
+    const sourceDb = new DatabaseSync(":memory:");
+    databases.push(sourceDb);
+    const existingBackup = join(directory, "existing.sqlite");
+    const existingManifest = join(directory, "manifest-collision.sqlite.manifest.json");
+    const manifestCollisionBackup = join(directory, "manifest-collision.sqlite");
+    try {
+      writeFileSync(existingBackup, "preserve-existing-database");
+      await expect(backupSqliteDatabase(sourceDb, existingBackup)).rejects.toMatchObject({ code: "EEXIST" });
+      expect(readFileSync(existingBackup, "utf8")).toBe("preserve-existing-database");
+      expect(existsSync(existingBackup + ".manifest.json")).toBe(false);
+
+      writeFileSync(existingManifest, "preserve-existing-manifest");
+      await expect(backupSqliteDatabase(sourceDb, manifestCollisionBackup)).rejects.toMatchObject({ code: "EEXIST" });
+      expect(readFileSync(existingManifest, "utf8")).toBe("preserve-existing-manifest");
+      // The database name was published before the manifest collision. It is
+      // deliberately left unmanifested instead of replacing trusted metadata.
+      expect(existsSync(manifestCollisionBackup)).toBe(true);
+      await expect(verifySqliteBackup(manifestCollisionBackup, existingManifest)).rejects.toThrow();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a SQLite backup whose bytes no longer match its manifest", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-http-backup-tamper-"));
     const sourcePath = join(directory, "source.sqlite");
     const backupPath = join(directory, "backup.sqlite");

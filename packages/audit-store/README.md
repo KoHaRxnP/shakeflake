@@ -123,3 +123,10 @@ For reliable operation, place the target, journal, staging files, rollback files
 
 SHA-256 hashing opens the candidate once and reads through that file descriptor rather than reopening the pathname for a stream. It compares the opened file's device/inode with the directory entry before reading, then checks identity, size, modification time, and change time again afterward. This detects ordinary path replacement and concurrent writes during the digest operation and rejects non-regular files. It narrows, but does not eliminate, hostile filesystem races: metadata checks are not a kernel-enforced immutable snapshot, and SQLite's subsequent `quick_check` still opens the database by pathname. Keep the storage directory access-restricted and quiescent as described above.
 
+
+
+### Stable digest bracketing for SQLite integrity checks
+
+Before running SQLite's path-based `PRAGMA quick_check(1)`, validation computes a SHA-256 digest through an opened file descriptor; it computes the digest again afterward and requires the bytes to match. Where a trusted manifest or previously captured candidate digest exists, the pre-check digest must also match that expected value. Restore staging, manifest verification, rollback recovery, and rollback-file inspection use this check to bind the structural integrity result to the expected bytes across the check interval.
+
+This detects ordinary replacement or mutation during `quick_check`, but it does not turn the pathname-based SQLite open into a descriptor-bound operation or provide an immutable filesystem snapshot. A hostile actor can still race namespace changes outside the bracket, and the final check is not a kernel-enforced lock. Keep storage access-restricted and quiescent; this is defense in depth, not hostile-local-actor protection.

@@ -946,4 +946,52 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(fs.access(rollbackPath)).rejects.toThrow();
   });
 
+
+  it("recognizes an already-restored original target when the rollback rename completed before journal cleanup", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('restored-original');");
+    target.close();
+    const targetBytes = await fs.readFile(targetPath);
+    await fs.writeFile(stagedPath, "staged replacement that was never installed");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "e".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      targetPath,
+      rollbackPath: null,
+      reason: null
+    });
+    expect(await fs.readFile(targetPath)).toEqual(targetBytes);
+    await expect(fs.access(stagedPath)).rejects.toThrow();
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+    await expect(fs.access(journalPath)).rejects.toThrow();
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+    expect(await fs.readFile(targetPath)).toEqual(targetBytes);
+  });
+
 });

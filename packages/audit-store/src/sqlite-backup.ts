@@ -322,6 +322,25 @@ async function cleanupOrphanedRestoreTemporaryFiles(targetPath: string): Promise
   if (removed) await syncDirectory(directory);
 }
 
+async function assertRegularFileOrAbsent(path: string, label: string): Promise<boolean> {
+  try {
+    const entry = await lstat(path);
+    if (!entry.isFile()) {
+      throw new Error(label + " exists but is not a regular file; refusing to replace it.");
+    }
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+async function assertPathAbsent(path: string, label: string): Promise<void> {
+  if (await exists(path)) {
+    throw new Error(label + " already exists; refusing to overwrite it.");
+  }
+}
+
 async function exists(path: string): Promise<boolean> {
   try { await lstat(path); return true; }
   catch (error) {
@@ -447,7 +466,7 @@ async function recoverSqliteBackupRestoreUnlocked(
         await rename(target, preservedTargetPath);
         await syncDirectory(dirname(target));
       }
-      await rename(journal.rollbackPath, target);
+      await assertPathAbsent(target, "Restore target");\n      await rename(journal.rollbackPath, target);
       await syncDirectory(dirname(target));
       await assertSqliteIntegrityStable(target);
     } catch {
@@ -647,7 +666,7 @@ async function restoreSqliteBackupUnlocked(
       throw new Error("Staged SQLite backup SHA-256 digest does not match the verified manifest snapshot.");
     }
     await assertSqliteIntegrityStable(stagedPath, manifest.sha256);
-    hadPreviousTarget = await exists(target);
+    hadPreviousTarget = await assertRegularFileOrAbsent(target, "Restore target");\n    await assertPathAbsent(rollbackPath, "Rollback destination");
     const journal: SqliteRestoreJournal = Object.freeze({
       format: "shakeflake-sqlite-restore-journal",
       version: 1,

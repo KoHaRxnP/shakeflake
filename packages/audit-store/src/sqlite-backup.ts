@@ -466,7 +466,8 @@ async function recoverSqliteBackupRestoreUnlocked(
         await rename(target, preservedTargetPath);
         await syncDirectory(dirname(target));
       }
-      await assertPathAbsent(target, "Restore target");\n      await rename(journal.rollbackPath, target);
+      await assertPathAbsent(target, "Restore target");
+      await rename(journal.rollbackPath, target);
       await syncDirectory(dirname(target));
       await assertSqliteIntegrityStable(target);
     } catch {
@@ -666,7 +667,8 @@ async function restoreSqliteBackupUnlocked(
       throw new Error("Staged SQLite backup SHA-256 digest does not match the verified manifest snapshot.");
     }
     await assertSqliteIntegrityStable(stagedPath, manifest.sha256);
-    hadPreviousTarget = await assertRegularFileOrAbsent(target, "Restore target");\n    await assertPathAbsent(rollbackPath, "Rollback destination");
+    hadPreviousTarget = await assertRegularFileOrAbsent(target, "Restore target");
+    await assertPathAbsent(rollbackPath, "Rollback destination");
     const journal: SqliteRestoreJournal = Object.freeze({
       format: "shakeflake-sqlite-restore-journal",
       version: 1,

@@ -214,7 +214,7 @@ describe("SQLite recovery manager diagnostics", () => {
   it("can retry recovery after rollback-candidate validation fails and the candidate is repaired", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");
-    const { createHash, randomUUID } = await import("node:crypto");
+    const { randomUUID } = await import("node:crypto");
     const targetPath = join(directory, "target.sqlite");
     const token = randomUUID();
     const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
@@ -251,6 +251,7 @@ describe("SQLite recovery manager diagnostics", () => {
     for (let index = 0; index < before.length; index++) expect(after[index]).toEqual(before[index]);
     await expect(fs.access(targetPath)).rejects.toThrow();
 
+    await fs.unlink(rollbackPath);
     const repaired = new DatabaseSync(rollbackPath);
     repaired.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('repaired-original');");
     repaired.close();
@@ -267,6 +268,65 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(fs.access(stagedPath)).rejects.toThrow();
     await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
     expect(await fs.readFile(targetPath)).toEqual(repairedBytes);
+  });
+
+  it("recovers after interruption between preserving the target and installing rollback", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const conflictPath = targetPath + ".recovery-conflict-" + randomUUID() + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+
+    const rollback = new DatabaseSync(rollbackPath);
+    rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original-before-interruption');");
+    rollback.close();
+    const conflict = new DatabaseSync(conflictPath);
+    conflict.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('unexpected-occupant');");
+    conflict.close();
+    const conflictBytes = await fs.readFile(conflictPath);
+    await fs.writeFile(stagedPath, "interrupted staged replacement");
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest: {
+        format: "shakeflake-sqlite-backup",
+        formatVersion: 1,
+        createdAt: "2026-12-20T00:00:00.000Z",
+        pagesCopied: 1,
+        sha256: "a".repeat(64)
+      }
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      rollbackPath: null,
+      reason: null
+    });
+    const restored = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({
+        value: "original-before-interruption"
+      });
+    } finally { restored.close(); }
+    expect(await fs.readFile(conflictPath)).toEqual(conflictBytes);
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+    await expect(fs.access(stagedPath)).rejects.toThrow();
+    await expect(fs.access(journalPath)).rejects.toThrow();
+
+    const restoredBytes = await fs.readFile(targetPath);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+    expect(await fs.readFile(targetPath)).toEqual(restoredBytes);
+    expect(await fs.readFile(conflictPath)).toEqual(conflictBytes);
   });
 
   it("rejects a symbolic link even when its name matches a rollback filename", async () => {

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -791,6 +791,24 @@ describe("SqliteHttpAuditHeadService", () => {
       const rollback = new DatabaseSync(result.rollbackPath!, { readOnly: true });
       expect(rollback.prepare("SELECT value FROM sample").get()).toEqual({ value: "previous-state" });
       rollback.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("refuses to replace a dangling symlink used as the restore target", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-restore-symlink-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+    source.prepare("INSERT INTO sample VALUES (?)").run("backup");
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    await backupSqliteDatabase(source, backupPath);
+    symlinkSync(join(directory, "missing-target"), targetPath);
+    try {
+      await expect(restoreSqliteBackup(backupPath, targetPath)).rejects.toThrow("not a regular file");
+      expect(lstatSync(targetPath).isSymbolicLink()).toBe(true);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

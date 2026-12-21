@@ -635,7 +635,7 @@ async function restoreSqliteBackupUnlocked(
     if (await hashFile(stagedPath) !== manifest.sha256) {
       throw new Error("Staged SQLite backup SHA-256 digest does not match the verified manifest snapshot.");
     }
-    await assertSqliteIntegrityStable(stagedPath);
+    await assertSqliteIntegrityStable(stagedPath, manifest.sha256);
     hadPreviousTarget = await exists(target);
     const journal: SqliteRestoreJournal = Object.freeze({
       format: "shakeflake-sqlite-restore-journal",
@@ -719,8 +719,8 @@ export function rollbackSqliteBackup(
     if (!sourceStat.isFile()) {
       throw new Error("Rollback source must be a regular file; symbolic links and other filesystem objects are not accepted.");
     }
-    await assertSqliteIntegrityStable(source);
     const digest = await hashFile(source);
+    await assertSqliteIntegrityStable(source, digest);
     const manifestPath = join(dirname(target), "." + basename(target) + ".rollback-manifest-" + randomUUID() + ".tmp");
     const manifest: SqliteBackupManifest = Object.freeze({
       format: "shakeflake-sqlite-backup",
@@ -785,8 +785,8 @@ export async function listSqliteRollbackFiles(
     let sizeBytes: number | null = null;
     try { sizeBytes = (await stat(path)).size; } catch { /* report validation failure below */ }
     try {
-      await assertSqliteIntegrityStable(path);
       const sha256 = await hashFile(path);
+      await assertSqliteIntegrityStable(path, sha256);
       return Object.freeze({ path, status: "valid" as const, sizeBytes, sha256, error: null });
     } catch (error) {
       return Object.freeze({

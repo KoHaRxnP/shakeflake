@@ -149,3 +149,6 @@ References:
 - Node.js SQLite serialize/deserialize version history: https://nodejs.org/api/sqlite.html#databaseserializedbname and https://nodejs.org/api/sqlite.html#databasedeserializebuffer-options
 - SQLite open API and VFS parameter: https://www.sqlite.org/c3ref/open.html
 - SQLite URI paths and immutable semantics: https://www.sqlite.org/uri.html
+
+
+Lock inspection uses `lstat` to require a real lock directory and a regular `owner.json` file; symbolic links and other filesystem objects are rejected. It opens the owner file once, reads through that handle, and compares file identity and metadata before and after the read. This narrows ordinary owner-file substitution and mutation races but remains a point-in-time inspection, not an atomic filesystem snapshot or protection against a hostile process that can concurrently mutate the parent directory.

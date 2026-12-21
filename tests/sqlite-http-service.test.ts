@@ -796,6 +796,44 @@ describe("SqliteHttpAuditHeadService", () => {
     }
   });
 
+  it.skipIf(process.platform === "win32")("refuses to accept a symlink as an already-installed recovery target", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-target-symlink-"));
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    try {
+      await backupSqliteDatabase(source, backupPath);
+      const manifest = await verifySqliteBackup(backupPath);
+      symlinkSync(backupPath, targetPath);
+      writeFileSync(journalPath, JSON.stringify({
+        format: "shakeflake-sqlite-restore-journal",
+        version: 1,
+        targetPath,
+        stagedPath,
+        rollbackPath,
+        hadPreviousTarget: false,
+        phase: "installed",
+        manifest
+      }));
+
+      await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+        status: "manual-intervention",
+        reason: expect.stringContaining("not a regular file")
+      });
+      expect(lstatSync(targetPath).isSymbolicLink()).toBe(true);
+      expect(existsSync(journalPath)).toBe(true);
+      expect(existsSync(backupPath)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === "win32")("refuses to replace a dangling symlink used as the restore target", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-restore-symlink-"));
     const source = new DatabaseSync(":memory:");

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, mkdir, open, readFile, readdir, rename, rmdir, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, rename, rmdir, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 export interface SqliteFilesystemLockOwner {
@@ -58,23 +58,55 @@ export async function inspectSqliteFilesystemLock(
     throw new TypeError("lockPath must be a non-empty path.");
   }
   const absoluteLockPath = resolve(lockPath);
-  let raw: string;
+  let directoryStat;
   try {
-    raw = await readFile(resolve(absoluteLockPath, "owner.json"), "utf8");
+    directoryStat = await lstat(absoluteLockPath, { bigint: true });
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") {
-      try {
-        await access(absoluteLockPath);
-        return Object.freeze({ status: "incomplete", lockPath: absoluteLockPath });
-      } catch (directoryError) {
-        if ((directoryError as NodeJS.ErrnoException).code === "ENOENT") {
-          return Object.freeze({ status: "missing", lockPath: absoluteLockPath });
-        }
-        return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
-      }
-    }
+    if (code === "ENOENT") return Object.freeze({ status: "missing", lockPath: absoluteLockPath });
     return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
+  }
+  if (!directoryStat.isDirectory()) {
+    return Object.freeze({ status: "malformed", lockPath: absoluteLockPath });
+  }
+
+  const ownerPath = resolve(absoluteLockPath, "owner.json");
+  let ownerEntry;
+  try {
+    ownerEntry = await lstat(ownerPath, { bigint: true });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return Object.freeze({ status: "incomplete", lockPath: absoluteLockPath });
+    return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
+  }
+  if (!ownerEntry.isFile()) {
+    return Object.freeze({ status: "malformed", lockPath: absoluteLockPath });
+  }
+
+  let raw: string;
+  const handle = await open(ownerPath, "r").catch(() => null);
+  if (!handle) return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
+  try {
+    const opened = await handle.stat({ bigint: true });
+    const currentEntry = await lstat(ownerPath, { bigint: true });
+    if (!opened.isFile() || !currentEntry.isFile()
+      || opened.dev !== ownerEntry.dev || opened.ino !== ownerEntry.ino
+      || currentEntry.dev !== ownerEntry.dev || currentEntry.ino !== ownerEntry.ino) {
+      return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
+    }
+    raw = await handle.readFile("utf8");
+    const after = await handle.stat({ bigint: true });
+    const finalEntry = await lstat(ownerPath, { bigint: true });
+    if (after.dev !== opened.dev || after.ino !== opened.ino
+      || after.size !== opened.size || after.mtimeNs !== opened.mtimeNs
+      || after.ctimeNs !== opened.ctimeNs
+      || !finalEntry.isFile() || finalEntry.dev !== opened.dev || finalEntry.ino !== opened.ino) {
+      return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
+    }
+  } catch {
+    return Object.freeze({ status: "unreadable", lockPath: absoluteLockPath });
+  } finally {
+    await handle.close();
   }
 
   let value: unknown;

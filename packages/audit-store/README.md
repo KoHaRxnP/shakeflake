@@ -119,3 +119,7 @@ Likewise, ordinary Node.js path-based `rename` operations do not provide a porta
 
 For reliable operation, place the target, journal, staging files, rollback files, and lock directory in a directory whose write access is restricted to the Shakeflake service and trusted operators. Quiesce all other writers for the full backup/restore/recovery operation, close every SQLite connection to the target, and use a filesystem with documented local rename and locking semantics. Do not treat a successful `lstat`, digest check, SQLite `quick_check`, or cooperative lock as proof that the namespace remained unchanged afterward. If hostile local users or concurrent path mutation are in scope, isolate the storage behind a dedicated service or stronger OS-level access boundary rather than relying on this library's filesystem protocol.
 
+### Stable file-descriptor hashing
+
+SHA-256 hashing opens the candidate once and reads through that file descriptor rather than reopening the pathname for a stream. It compares the opened file's device/inode with the directory entry before reading, then checks identity, size, modification time, and change time again afterward. This detects ordinary path replacement and concurrent writes during the digest operation and rejects non-regular files. It narrows, but does not eliminate, hostile filesystem races: metadata checks are not a kernel-enforced immutable snapshot, and SQLite's subsequent `quick_check` still opens the database by pathname. Keep the storage directory access-restricted and quiescent as described above.
+

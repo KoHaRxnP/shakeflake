@@ -649,6 +649,46 @@ describe("SQLite recovery manager diagnostics", () => {
   });
 
 
+  it("cleans only exact restore temporaries after the journal commit boundary", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const manifestTempPath = join(directory, ".target.sqlite.rollback-manifest-" + token + ".tmp");
+    const journalTempPath = targetPath + ".restore-journal.json.tmp-" + randomUUID();
+    const unrelatedPath = join(directory, ".target.sqlite.restore-not-a-uuid.tmp");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('committed-install');");
+    target.close();
+    const rollbackPath = targetPath + ".rollback-" + randomUUID() + ".sqlite";
+    const rollback = new DatabaseSync(rollbackPath);
+    rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('retained-original');");
+    rollback.close();
+    await Promise.all([
+      fs.writeFile(stagedPath, "orphaned staged bytes"),
+      fs.writeFile(manifestTempPath, "orphaned manifest bytes"),
+      fs.writeFile(journalTempPath, "orphaned journal bytes"),
+      fs.writeFile(unrelatedPath, "unrelated file")
+    ]);
+    const targetBytes = await fs.readFile(targetPath);
+    const rollbackBytes = await fs.readFile(rollbackPath);
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "nothing-to-recover",
+      rollbackPath: null,
+      reason: null
+    });
+    for (const path of [stagedPath, manifestTempPath, journalTempPath]) {
+      await expect(fs.access(path)).rejects.toThrow();
+    }
+    expect(await fs.readFile(unrelatedPath, "utf8")).toBe("unrelated file");
+    expect(await fs.readFile(targetPath)).toEqual(targetBytes);
+    expect(await fs.readFile(rollbackPath)).toEqual(rollbackBytes);
+  });
+
   it("keeps the installed database and retained rollback when journal removal already completed", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");

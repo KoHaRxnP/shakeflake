@@ -994,4 +994,110 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(await fs.readFile(targetPath)).toEqual(targetBytes);
   });
 
+
+  it("fails closed on a symlinked rollback candidate without changing recovery artifacts", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const externalPath = join(directory, "external.sqlite");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('unexpected-target');");
+    target.close();
+    const external = new DatabaseSync(externalPath);
+    external.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('external-database');");
+    external.close();
+    await fs.symlink(externalPath, rollbackPath);
+    await fs.writeFile(stagedPath, "staged replacement");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "f".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+    const before = await Promise.all([
+      fs.readFile(targetPath), fs.readFile(stagedPath), fs.readFile(journalPath)
+    ]);
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath,
+      reason: "The retained rollback candidate failed SQLite integrity validation; no files were changed."
+    });
+    const after = await Promise.all([
+      fs.readFile(targetPath), fs.readFile(stagedPath), fs.readFile(journalPath)
+    ]);
+    for (let index = 0; index < before.length; index++) expect(after[index]).toEqual(before[index]);
+    expect((await fs.lstat(rollbackPath)).isSymbolicLink()).toBe(true);
+    expect(await fs.readlink(rollbackPath)).toBe(externalPath);
+  });
+
+  it("preserves a dangling target symlink as a conflict instead of treating the target as absent", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const missingTarget = join(directory, "missing-original.sqlite");
+    const rollback = new DatabaseSync(rollbackPath);
+    rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('restored-original');");
+    rollback.close();
+    await fs.symlink(missingTarget, targetPath);
+    await fs.writeFile(stagedPath, "staged replacement");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "1".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      targetPath,
+      rollbackPath: null,
+      reason: null
+    });
+    const restored = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "restored-original" });
+    } finally { restored.close(); }
+    const conflicts = (await fs.readdir(directory)).filter(name => name.startsWith("target.sqlite.recovery-conflict-"));
+    expect(conflicts).toHaveLength(1);
+    const conflictPath = join(directory, conflicts[0]!);
+    expect((await fs.lstat(conflictPath)).isSymbolicLink()).toBe(true);
+    expect(await fs.readlink(conflictPath)).toBe(missingTarget);
+    await expect(fs.access(journalPath)).rejects.toThrow();
+  });
+
 });

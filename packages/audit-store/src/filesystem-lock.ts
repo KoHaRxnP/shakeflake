@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, lstat, mkdir, open, readdir, rename, rmdir, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rename, rmdir, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 export interface SqliteFilesystemLockOwner {
@@ -289,7 +289,10 @@ export async function releaseStaleSqliteFilesystemLock(options: {
     || quarantineInspection.owner.token !== expectedOwnerToken
     || entries.length !== 1 || entries[0] !== "owner.json") {
     try {
-      await access(absoluteLockPath);
+      // lstat treats even a dangling symlink as an occupied path. Following it
+      // with access() would incorrectly report ENOENT and could overwrite the
+      // unexpected directory entry while attempting to restore the quarantine.
+      await lstat(absoluteLockPath);
       return Object.freeze({
         status: "manual-intervention", lockPath: absoluteLockPath, quarantinePath
       });

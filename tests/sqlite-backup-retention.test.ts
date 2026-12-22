@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createSqliteBackupGeneration,
+  SqliteBackupGenerationRemovalError,
   listSqliteBackupGenerations,
   listSqliteBackupGenerationsConsistent,
   withSqliteFilesystemLock
@@ -75,6 +76,32 @@ describe("SQLite backup generation retention", () => {
     expect(remaining.find(item => item.generationId.endsWith("00000000-0000-4000-8000-000000000000"))?.status).toBe("invalid");
     await expect(readFile(invalidPath)).resolves.toBeInstanceOf(Buffer);
     await expect(readFile(invalidManifest)).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("exposes deletion failure stage and the underlying filesystem error", () => {
+    const cause = Object.assign(new Error("permission denied"), { code: "EACCES" });
+    const databaseFailure = new SqliteBackupGenerationRemovalError(
+      "test-generation", "database", false, cause
+    );
+    expect(databaseFailure).toMatchObject({
+      name: "SqliteBackupGenerationRemovalError",
+      generationId: "test-generation",
+      failedStage: "database",
+      databaseRemoved: false,
+      manifestRemoved: false,
+      cause
+    });
+
+    const manifestFailure = new SqliteBackupGenerationRemovalError(
+      "test-generation", "manifest", true, cause
+    );
+    expect(manifestFailure).toMatchObject({
+      generationId: "test-generation",
+      failedStage: "manifest",
+      databaseRemoved: true,
+      manifestRemoved: false,
+      cause
+    });
   });
 
   it("reports and preserves an orphan manifest left by interrupted deletion", async () => {

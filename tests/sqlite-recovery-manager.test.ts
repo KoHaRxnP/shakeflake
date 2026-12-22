@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as fsPromises from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1262,6 +1263,90 @@ describe("SQLite recovery manager diagnostics", () => {
     await withSqliteFilesystemLock(join(resolve(directory), ".test.rotation.lock"), async () => {});
     expect(await fs.readFile(rollbackPath)).toEqual(sourceBytes);
     expect(await fs.readFile(targetPath)).toEqual(targetBytes);
+  });
+
+
+  it("retries after the rollback installation rename fails without losing either database", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-1234-1234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const fs = await import("node:fs/promises");
+
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('unexpected-target');");
+    target.close();
+    const rollback = new DatabaseSync(rollbackPath);
+    rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original-database');");
+    rollback.close();
+    await fs.writeFile(stagedPath, "staged replacement");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "0".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\\n");
+
+    const originalTargetBytes = await fs.readFile(targetPath);
+    const originalRollbackBytes = await fs.readFile(rollbackPath);
+    const originalRename = fsPromises.rename.bind(fsPromises);
+    const renameSpy = vi.spyOn(fsPromises, "rename");
+    renameSpy.mockImplementation(async (from, to) => {
+      if (String(from) === rollbackPath && String(to) === targetPath) {
+        const error = new Error("injected rollback installation failure") as NodeJS.ErrnoException;
+        error.code = "EIO";
+        throw error;
+      }
+      return originalRename(from, to);
+    });
+
+    const manager = new SqliteRecoveryManager(directory);
+    try {
+      await expect(manager.recover(targetPath)).resolves.toMatchObject({
+        status: "manual-intervention",
+        rollbackPath,
+        reason: expect.stringMatching(/previous target was preserved/)
+      });
+    } finally {
+      renameSpy.mockRestore();
+    }
+
+    const entries = await fs.readdir(directory);
+    const conflictNames = entries.filter(name => name.startsWith("target.sqlite.recovery-conflict-"));
+    expect(conflictNames).toHaveLength(1);
+    const conflictPath = join(directory, conflictNames[0]!);
+    expect(await fs.readFile(conflictPath)).toEqual(originalTargetBytes);
+    expect(await fs.readFile(rollbackPath)).toEqual(originalRollbackBytes);
+    expect(await fs.access(targetPath)).rejects.toThrow();
+    expect(await fs.access(journalPath)).resolves.toBeUndefined();
+
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      targetPath,
+      rollbackPath: null,
+      reason: null
+    });
+    const recovered = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(recovered.prepare("SELECT value FROM sample").get()).toEqual({ value: "original-database" });
+    } finally { recovered.close(); }
+    expect(await fs.readFile(conflictPath)).toEqual(originalTargetBytes);
+    await expect(fs.access(rollbackPath)).rejects.toThrow();
+    await expect(fs.access(journalPath)).rejects.toThrow();
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
   });
 
 });

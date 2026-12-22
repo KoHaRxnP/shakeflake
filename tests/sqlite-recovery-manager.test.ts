@@ -152,6 +152,42 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(after.equals(before)).toBe(true);
   });
 
+  it("inspects a partially pruned backup directory without hiding the orphan sidecar or valid generation", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const backupDirectory = join(directory, "backups");
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('retained');");
+    const orphaned = await createSqliteBackupGeneration(source, backupDirectory, { prefix: "test" });
+    const retained = await createSqliteBackupGeneration(source, backupDirectory, { prefix: "test" });
+    source.close();
+
+    // Model the durable intermediate state after the database unlink succeeded
+    // but before its manifest could be removed.
+    const fs = await import("node:fs/promises");
+    await fs.unlink(orphaned.destinationPath);
+    const orphanManifestBytes = await fs.readFile(orphaned.manifestPath);
+    const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "test" });
+    const snapshot = await manager.inspect();
+
+    expect(snapshot.generations).toHaveLength(2);
+    expect(snapshot.generations.find(item => item.generationId === retained.generationId)).toMatchObject({
+      status: "verified",
+      destinationPath: retained.destinationPath,
+      manifestPath: retained.manifestPath
+    });
+    expect(snapshot.generations.find(item => item.generationId === orphaned.generationId)).toMatchObject({
+      status: "invalid",
+      destinationPath: orphaned.destinationPath,
+      manifestPath: orphaned.manifestPath,
+      manifest: null,
+      sizeBytes: null,
+      error: "Backup database file is missing; orphan manifest preserved for operator inspection."
+    });
+    expect(await fs.readFile(orphaned.manifestPath)).toEqual(orphanManifestBytes);
+    await expect(fs.readFile(retained.destinationPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(fs.readFile(retained.manifestPath)).resolves.toBeInstanceOf(Buffer);
+  });
+
   it("reports corrupt rollback candidates without deleting them", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const targetPath = join(directory, "target.sqlite");

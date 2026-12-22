@@ -324,4 +324,123 @@ describe("SQLite restore journal publication failures", () => {
     await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
   });
 
+
+  async function preparePreviousMovedJournal() {
+    const fixtureResult = await fixture();
+    const journalPath = fixtureResult.targetPath + ".restore-journal.json";
+    const originalRename = fsPromises.rename.bind(fsPromises);
+    let injected = false;
+    vi.spyOn(fsPromises, "rename").mockImplementation(async (source, destination) => {
+      if (!injected && destination === journalPath) {
+        injected = true;
+        const error = Object.assign(new Error("injected previous-moved phase publication failure"), { code: "EIO" });
+        throw error;
+      }
+      return originalRename(source, destination);
+    });
+    await expect(restoreSqliteBackup(fixtureResult.backupPath, fixtureResult.targetPath, fixtureResult.manifestPath))
+      .rejects.toThrow("injected previous-moved phase publication failure");
+    expect(injected).toBe(true);
+    vi.restoreAllMocks();
+    const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as { stagedPath: string; rollbackPath: string; phase: string };
+    expect(journal.phase).toBe("prepared");
+    await expect(fsPromises.access(journal.stagedPath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(journal.rollbackPath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(fixtureResult.targetPath)).rejects.toThrow();
+    return { ...fixtureResult, journalPath, stagedPath: journal.stagedPath };
+  }
+
+  it("retries a transient staged-file unlink failure during the same recovery pass", async () => {
+    const { targetPath, stagedPath, journalPath } = await preparePreviousMovedJournal();
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    let stagedAttempts = 0;
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (path === stagedPath) {
+        stagedAttempts++;
+        if (stagedAttempts === 1) {
+          const error = Object.assign(new Error("injected staged-file unlink failure"), { code: "EIO" });
+          throw error;
+        }
+      }
+      return originalUnlink(path);
+    });
+
+    const result = await recoverSqliteBackupRestore(targetPath);
+    expect(result).toMatchObject({ status: "rolled-back", rollbackPath: null, reason: null });
+    expect(stagedAttempts).toBe(2);
+    await expect(fsPromises.access(stagedPath)).rejects.toThrow();
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+    const restored = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { restored.close(); }
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+  });
+
+  it("leaves a staged orphan for a later no-journal cleanup pass after repeated unlink failures", async () => {
+    const { targetPath, stagedPath, journalPath } = await preparePreviousMovedJournal();
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    let stagedAttempts = 0;
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (path === stagedPath) {
+        stagedAttempts++;
+        if (stagedAttempts <= 2) {
+          const error = Object.assign(new Error("injected persistent staged-file unlink failure"), { code: "EIO" });
+          throw error;
+        }
+      }
+      return originalUnlink(path);
+    });
+
+    const result = await recoverSqliteBackupRestore(targetPath);
+    expect(result).toMatchObject({ status: "rolled-back", rollbackPath: null, reason: null });
+    expect(stagedAttempts).toBe(2);
+    await expect(fsPromises.access(stagedPath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+
+    vi.mocked(fsPromises.unlink).mockRestore();
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+    await expect(fsPromises.access(stagedPath)).rejects.toThrow();
+    const restored = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { restored.close(); }
+  });
+
+  it("retries orphan temporary cleanup on a later no-journal recovery without deleting lookalike files", async () => {
+    const { targetPath } = await fixture();
+    const uuid = "12345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory!, ".target.sqlite.restore-" + uuid + ".tmp");
+    const journalTemporaryPath = targetPath + ".restore-journal.json.tmp-" + uuid;
+    const rollbackManifestTemporaryPath = join(directory!, ".target.sqlite.rollback-manifest-" + uuid + ".tmp");
+    const lookalikePath = join(directory!, ".target.sqlite.restore-not-a-uuid.tmp");
+    for (const path of [stagedPath, journalTemporaryPath, rollbackManifestTemporaryPath, lookalikePath]) {
+      await fsPromises.writeFile(path, "orphan");
+    }
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    let stagedAttempts = 0;
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (path === stagedPath) {
+        stagedAttempts++;
+        if (stagedAttempts === 1) {
+          const error = Object.assign(new Error("injected orphan cleanup unlink failure"), { code: "EIO" });
+          throw error;
+        }
+      }
+      return originalUnlink(path);
+    });
+
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+    expect(stagedAttempts).toBe(1);
+    await expect(fsPromises.access(stagedPath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(journalTemporaryPath)).rejects.toThrow();
+    await expect(fsPromises.access(rollbackManifestTemporaryPath)).rejects.toThrow();
+    await expect(fsPromises.access(lookalikePath)).resolves.toBeUndefined();
+
+    vi.mocked(fsPromises.unlink).mockRestore();
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+    await expect(fsPromises.access(stagedPath)).rejects.toThrow();
+    await expect(fsPromises.access(lookalikePath)).resolves.toBeUndefined();
+  });
+
 });

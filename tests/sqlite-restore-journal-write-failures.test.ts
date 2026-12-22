@@ -225,7 +225,6 @@ describe("SQLite restore journal publication failures", () => {
     const { targetPath, backupPath, manifestPath } = await fixture();
     const directoryPath = directory!;
     const originalOpen = fsPromises.open.bind(fsPromises);
-    let directorySyncCalls = 0;
     let injected = false;
 
     vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
@@ -235,8 +234,10 @@ describe("SQLite restore journal publication failures", () => {
         get(target, property) {
           if (property === "sync") {
             return async () => {
-              directorySyncCalls++;
-              if (directorySyncCalls === 2 && !injected) {
+              const journal = JSON.parse(await fsPromises.readFile(targetPath + ".restore-journal.json", "utf8")) as { rollbackPath: string };
+              const targetExists = await fsPromises.access(targetPath).then(() => true, () => false);
+              const rollbackExists = await fsPromises.access(journal.rollbackPath).then(() => true, () => false);
+              if (!injected && !targetExists && rollbackExists) {
                 injected = true;
                 throw Object.assign(new Error("injected previous-target directory sync failure"), { code: "EIO" });
               }
@@ -271,7 +272,6 @@ describe("SQLite restore journal publication failures", () => {
     const { targetPath, backupPath, manifestPath } = await fixture();
     const directoryPath = directory!;
     const originalOpen = fsPromises.open.bind(fsPromises);
-    let directorySyncCalls = 0;
     let injected = false;
 
     vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
@@ -281,8 +281,11 @@ describe("SQLite restore journal publication failures", () => {
         get(target, property) {
           if (property === "sync") {
             return async () => {
-              directorySyncCalls++;
-              if (directorySyncCalls === 4 && !injected) {
+              const journal = JSON.parse(await fsPromises.readFile(targetPath + ".restore-journal.json", "utf8")) as { rollbackPath: string; stagedPath: string };
+              const targetExists = await fsPromises.access(targetPath).then(() => true, () => false);
+              const rollbackExists = await fsPromises.access(journal.rollbackPath).then(() => true, () => false);
+              const stagedExists = await fsPromises.access(journal.stagedPath).then(() => true, () => false);
+              if (!injected && targetExists && rollbackExists && !stagedExists) {
                 injected = true;
                 throw Object.assign(new Error("injected installed-target directory sync failure"), { code: "EIO" });
               }

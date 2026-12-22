@@ -162,8 +162,8 @@ describe("SQLite backup generation retention", () => {
         manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs }
       });
     }
-    const failedManifest = candidates[1].path + ".manifest.json";
-    const failedDatabase = candidates[2].path;
+    const failedManifest = candidates[1]!.path + ".manifest.json";
+    const failedDatabase = candidates[2]!.path;
     const injectedUnlink = async (path: string): Promise<void> => {
       if (path === failedManifest || path === failedDatabase) {
         throw Object.assign(new Error("simulated unlink failure"), { code: "EACCES" });
@@ -192,7 +192,7 @@ describe("SQLite backup generation retention", () => {
       databaseRemoved: false
     });
 
-    await expect(readFile(candidates[0].path)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(candidates[0]!.path)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(candidates[0].path + ".manifest.json")).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(candidates[1].path)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(candidates[1].path + ".manifest.json")).resolves.toBe("manifest");

@@ -40,3 +40,7 @@ pnpm typecheck
 ## License
 
 License has not yet been selected.
+
+### SQLite restore recovery guarantees
+
+The audit-store restore journal is the authority for reconciling interrupted restores. Recovery validates the installed backup or retained rollback candidate before changing database paths, and leaves the journal and remaining candidates available when a required operation fails. If recovery cannot unlink the final journal, the journal remains authoritative and a later recovery can retry. If journal unlink succeeds but the following directory sync fails, the logical commit has already occurred: the target and retained rollback remain in place, the call reports the durability error, and a later recovery sees no pending journal. A thrown error after journal removal therefore does not imply that the target was left unchanged. These application-level failure tests do not establish power-loss durability; filesystem and hardware guarantees remain deployment-specific.

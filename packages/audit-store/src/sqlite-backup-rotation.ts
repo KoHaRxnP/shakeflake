@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, unlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 import { backupSqliteDatabase, verifySqliteBackup, type SqliteBackupResult } from "./sqlite-backup.js";
@@ -64,6 +64,50 @@ async function assertFileIdentityUnchanged(path: string, expected: FileIdentity)
   if (current.dev !== expected.dev || current.ino !== expected.ino) {
     throw new Error("Backup generation entry was replaced during retention: " + path);
   }
+}
+
+interface VerifiedRetentionCandidate {
+  readonly name: string;
+  readonly path: string;
+  readonly databaseIdentity: FileIdentity;
+  readonly manifestIdentity: FileIdentity;
+}
+
+/** Internal deletion primitive for deterministic filesystem failure tests. */
+export async function removeObsoleteBackupGenerations(
+  obsolete: readonly VerifiedRetentionCandidate[],
+  unlinkFile: (path: string) => Promise<void> = unlink
+): Promise<readonly string[]> {
+  const removedGenerations: string[] = [];
+  const failures: unknown[] = [];
+  for (const generation of obsolete) {
+    let databaseRemoved = false;
+    try {
+      await assertFileIdentityUnchanged(generation.path, generation.databaseIdentity);
+      await unlinkFile(generation.path);
+      databaseRemoved = true;
+    } catch (error) {
+      failures.push(new SqliteBackupGenerationRemovalError(
+        generation.name.slice(0, -".sqlite".length), "database", false, error
+      ));
+      continue;
+    }
+    try {
+      await assertFileIdentityUnchanged(generation.path + ".manifest.json", generation.manifestIdentity);
+      await unlinkFile(generation.path + ".manifest.json");
+      removedGenerations.push(generation.name);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        removedGenerations.push(generation.name);
+      } else {
+        failures.push(new SqliteBackupGenerationRemovalError(
+          generation.name.slice(0, -".sqlite".length), "manifest", databaseRemoved, error
+        ));
+      }
+    }
+  }
+  if (failures.length) throw new SqliteBackupGenerationRetentionError(failures, removedGenerations);
+  return Object.freeze(removedGenerations);
 }
 
 /**
@@ -162,50 +206,7 @@ async function createSqliteBackupGenerationUnlocked(
         || (a.mtimeNs === b.mtimeNs ? b.name.localeCompare(a.name) : a.mtimeNs > b.mtimeNs ? -1 : 1);
     });
     const obsolete = verified.slice(retain);
-    for (const generation of obsolete) {
-      let databaseRemoved = false;
-      try {
-        // Remove the database first. If this fails, its verification manifest
-        // remains beside the intact backup. If manifest removal fails afterward,
-        // only an orphan sidecar remains; it cannot make a missing database look
-        // like a usable generation.
-        // Recheck the verified inode immediately before unlink. This detects
-        // ordinary replacement between verification and deletion, but Node's
-        // path-based unlink is not an atomic compare-and-unlink operation.
-        await assertFileIdentityUnchanged(generation.path, generation.databaseIdentity);
-        await unlink(generation.path);
-        databaseRemoved = true;
-      } catch (error) {
-        failures.push(new SqliteBackupGenerationRemovalError(
-          generation.name.slice(0, -".sqlite".length),
-          "database",
-          false,
-          error
-        ));
-        continue;
-      }
-
-      try {
-        await assertFileIdentityUnchanged(generation.path + ".manifest.json", generation.manifestIdentity);
-        await unlink(generation.path + ".manifest.json");
-        removedGenerations.push(generation.name);
-      } catch (error) {
-        // A missing sidecar is already in the desired terminal state.
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-          removedGenerations.push(generation.name);
-        } else {
-          failures.push(new SqliteBackupGenerationRemovalError(
-            generation.name.slice(0, -".sqlite".length),
-            "manifest",
-            databaseRemoved,
-            error
-          ));
-        }
-      }
-    }
-    if (failures.length) {
-      throw new SqliteBackupGenerationRetentionError(failures, removedGenerations);
-    }
+    removedGenerations.push(...await removeObsoleteBackupGenerations(obsolete));
   }
 
   return Object.freeze({

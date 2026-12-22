@@ -107,19 +107,33 @@ async function createSqliteBackupGenerationUnlocked(
     }).sort((a, b) => b.localeCompare(a));
 
     const verified: Array<{ name: string; path: string; manifest: Awaited<ReturnType<typeof verifySqliteBackup>>; mtimeNs: bigint; databaseIdentity: FileIdentity; manifestIdentity: FileIdentity }> = [];
+    const failures: unknown[] = [];
     for (const name of candidates) {
       const path = join(directoryPath, name);
+      let databaseIdentity: FileIdentity;
+      let manifestIdentity: FileIdentity;
+      let manifest: Awaited<ReturnType<typeof verifySqliteBackup>>;
       try {
-        const databaseIdentity = await captureRegularFileIdentity(path);
-        const manifestIdentity = await captureRegularFileIdentity(path + ".manifest.json");
-        const manifest = await verifySqliteBackup(path, path + ".manifest.json");
-        await assertFileIdentityUnchanged(path, databaseIdentity);
-        await assertFileIdentityUnchanged(path + ".manifest.json", manifestIdentity);
-        const fileInfo = await stat(path, { bigint: true });
-        verified.push({ name, path, manifest, mtimeNs: fileInfo.mtimeNs, databaseIdentity, manifestIdentity });
+        databaseIdentity = await captureRegularFileIdentity(path);
+        manifestIdentity = await captureRegularFileIdentity(path + ".manifest.json");
+        manifest = await verifySqliteBackup(path, path + ".manifest.json");
       } catch {
         // Preserve corrupt, incomplete, or unmanifested generations for inspection.
+        continue;
       }
+      try {
+        await assertFileIdentityUnchanged(path, databaseIdentity);
+        await assertFileIdentityUnchanged(path + ".manifest.json", manifestIdentity);
+      } catch (error) {
+        // A verified candidate changed identity during inspection. Preserve it
+        // and report the namespace race instead of silently treating it as invalid.
+        failures.push(new SqliteBackupGenerationRemovalError(
+          name.slice(0, -".sqlite".length), "database", false, error
+        ));
+        continue;
+      }
+      const fileInfo = await stat(path, { bigint: true });
+      verified.push({ name, path, manifest, mtimeNs: fileInfo.mtimeNs, databaseIdentity, manifestIdentity });
     }
 
     // Manifest creation time is the primary ordering signal. Filesystem mtime
@@ -128,7 +142,6 @@ async function createSqliteBackupGenerationUnlocked(
     verified.sort((a, b) => b.manifest.createdAt.localeCompare(a.manifest.createdAt)
       || (a.mtimeNs === b.mtimeNs ? b.name.localeCompare(a.name) : a.mtimeNs > b.mtimeNs ? -1 : 1));
     const obsolete = verified.slice(retain);
-    const failures: unknown[] = [];
     for (const generation of obsolete) {
       let databaseRemoved = false;
       try {

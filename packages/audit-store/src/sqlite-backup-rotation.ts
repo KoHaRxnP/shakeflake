@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, stat, unlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 import { backupSqliteDatabase, verifySqliteBackup, type SqliteBackupResult } from "./sqlite-backup.js";
@@ -40,6 +40,21 @@ export class SqliteBackupGenerationRemovalError extends Error {
 
 const SAFE_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
 const GENERATION_SUFFIX = /^(.+)-(\d{8}T\d{9}Z)-([a-f0-9-]{36})\.sqlite$/;
+
+type FileIdentity = { readonly dev: bigint; readonly ino: bigint };
+
+async function captureRegularFileIdentity(path: string): Promise<FileIdentity> {
+  const info = await lstat(path, { bigint: true });
+  if (!info.isFile()) throw new Error("Refusing to remove a non-regular backup generation entry: " + path);
+  return Object.freeze({ dev: info.dev, ino: info.ino });
+}
+
+async function assertFileIdentityUnchanged(path: string, expected: FileIdentity): Promise<void> {
+  const current = await captureRegularFileIdentity(path);
+  if (current.dev !== expected.dev || current.ino !== expected.ino) {
+    throw new Error("Backup generation entry was replaced during retention: " + path);
+  }
+}
 
 /**
  * Create and verify a uniquely named backup generation before applying optional
@@ -95,9 +110,13 @@ async function createSqliteBackupGenerationUnlocked(
     for (const name of candidates) {
       const path = join(directoryPath, name);
       try {
+        const databaseIdentity = await captureRegularFileIdentity(path);
+        const manifestIdentity = await captureRegularFileIdentity(path + ".manifest.json");
         const manifest = await verifySqliteBackup(path, path + ".manifest.json");
+        await assertFileIdentityUnchanged(path, databaseIdentity);
+        await assertFileIdentityUnchanged(path + ".manifest.json", manifestIdentity);
         const fileInfo = await stat(path, { bigint: true });
-        verified.push({ name, path, manifest, mtimeNs: fileInfo.mtimeNs });
+        verified.push({ name, path, manifest, mtimeNs: fileInfo.mtimeNs, databaseIdentity, manifestIdentity });
       } catch {
         // Preserve corrupt, incomplete, or unmanifested generations for inspection.
       }
@@ -117,6 +136,10 @@ async function createSqliteBackupGenerationUnlocked(
         // remains beside the intact backup. If manifest removal fails afterward,
         // only an orphan sidecar remains; it cannot make a missing database look
         // like a usable generation.
+        // Recheck the verified inode immediately before unlink. This detects
+        // ordinary replacement between verification and deletion, but Node's
+        // path-based unlink is not an atomic compare-and-unlink operation.
+        await assertFileIdentityUnchanged(generation.path, generation.databaseIdentity);
         await unlink(generation.path);
         databaseRemoved = true;
       } catch (error) {
@@ -130,6 +153,7 @@ async function createSqliteBackupGenerationUnlocked(
       }
 
       try {
+        await assertFileIdentityUnchanged(generation.path + ".manifest.json", generation.manifestIdentity);
         await unlink(generation.path + ".manifest.json");
         removedGenerations.push(generation.name);
       } catch (error) {

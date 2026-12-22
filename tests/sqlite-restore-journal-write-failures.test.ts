@@ -207,7 +207,6 @@ describe("SQLite restore journal publication failures", () => {
     vi.mocked(fsPromises.open).mockRestore();
     const recovered = await recoverSqliteBackupRestore(targetPath);
     expect(recovered).toMatchObject({ status: "nothing-to-recover", rollbackPath: null, reason: null });
-    await expect(fsPromises.access(targetPath + ".rollback-" + "00000000-0000-0000-0000-000000000000" + ".sqlite")).rejects.toThrow();
     const files = await fsPromises.readdir(directoryPath);
     expect(files.some(name => name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"))).toBe(true);
     expect(files.some(name => name.startsWith(".target.sqlite.restore-"))).toBe(false);

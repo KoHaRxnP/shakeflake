@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, stat, unlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 import { backupSqliteDatabase, verifySqliteBackup, type SqliteBackupResult } from "./sqlite-backup.js";
@@ -41,12 +41,12 @@ export class SqliteBackupGenerationRemovalError extends Error {
 const SAFE_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
 const GENERATION_SUFFIX = /^(.+)-(\d{8}T\d{9}Z)-([a-f0-9-]{36})\.sqlite$/;
 
-type FileIdentity = { readonly dev: bigint; readonly ino: bigint };
+type FileIdentity = { readonly dev: bigint; readonly ino: bigint; readonly mtimeNs: bigint };
 
 async function captureRegularFileIdentity(path: string): Promise<FileIdentity> {
   const info = await lstat(path, { bigint: true });
   if (!info.isFile()) throw new Error("Refusing to remove a non-regular backup generation entry: " + path);
-  return Object.freeze({ dev: info.dev, ino: info.ino });
+  return Object.freeze({ dev: info.dev, ino: info.ino, mtimeNs: info.mtimeNs });
 }
 
 async function assertFileIdentityUnchanged(path: string, expected: FileIdentity): Promise<void> {
@@ -132,8 +132,10 @@ async function createSqliteBackupGenerationUnlocked(
         ));
         continue;
       }
-      const fileInfo = await stat(path, { bigint: true });
-      verified.push({ name, path, manifest, mtimeNs: fileInfo.mtimeNs, databaseIdentity, manifestIdentity });
+      // Reuse the metadata captured by lstat before verification. A second
+      // path-based stat here could fail or observe a replacement after the
+      // identity checks, escaping the aggregated retention-failure path.
+      verified.push({ name, path, manifest, mtimeNs: databaseIdentity.mtimeNs, databaseIdentity, manifestIdentity });
     }
 
     // Manifest creation time is the primary ordering signal. Filesystem mtime

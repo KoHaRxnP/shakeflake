@@ -152,3 +152,10 @@ References:
 
 
 Lock inspection uses `lstat` to require a real lock directory and a regular `owner.json` file; symbolic links and other filesystem objects are rejected. It opens the owner file once, reads through that handle, and compares file identity and metadata before and after the read. This narrows ordinary owner-file substitution and mutation races but remains a point-in-time inspection, not an atomic filesystem snapshot or protection against a hostile process that can concurrently mutate the parent directory.
+
+
+### Recovery-manager lock ordering
+
+The recovery manager uses one lock order for the only operation that needs both scopes: `restoreGeneration()` acquires the configured backup-generation rotation lock first, then delegates to `restoreSqliteBackup()`, which acquires the target-operation lock. Both locks are fail-fast rather than waiting locks. If the target lock is already held, restore fails and the outer rotation lock is released; it does not wait while holding the generation scope. `rollback()` and `recover()` delegate directly to their target-locked operations and acquire no rotation lock. No manager operation acquires the rotation lock while already holding a target lock, so the manager does not introduce an inverse nested-lock order.
+
+A lock conflict is an operation failure, not a queued retry. The caller may retry after the conflicting cooperating operation has completed. Restore/recovery journal state remains the retry authority after an interrupted mutation; callers should invoke explicit recovery before starting another restore when a journal is present. This ordering does not coordinate non-cooperating processes or provide distributed locking.

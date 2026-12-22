@@ -106,7 +106,7 @@ async function createSqliteBackupGenerationUnlocked(
       return match?.[1] === prefix ? [name] : [];
     }).sort((a, b) => b.localeCompare(a));
 
-    const verified: Array<{ name: string; path: string; manifest: Awaited<ReturnType<typeof verifySqliteBackup>>; mtimeNs: bigint }> = [];
+    const verified: Array<{ name: string; path: string; manifest: Awaited<ReturnType<typeof verifySqliteBackup>>; mtimeNs: bigint; databaseIdentity: FileIdentity; manifestIdentity: FileIdentity }> = [];
     for (const name of candidates) {
       const path = join(directoryPath, name);
       try {

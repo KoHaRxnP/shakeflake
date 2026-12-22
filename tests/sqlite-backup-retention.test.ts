@@ -77,6 +77,30 @@ describe("SQLite backup generation retention", () => {
     await expect(readFile(invalidManifest)).resolves.toBeInstanceOf(Buffer);
   });
 
+  it("reports and preserves an orphan manifest left by interrupted deletion", async () => {
+    await setup();
+    const generation = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const { unlink } = await import("node:fs/promises");
+    await unlink(generation.destinationPath);
+
+    const inventory = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(inventory).toHaveLength(1);
+    expect(inventory[0]).toMatchObject({
+      generationId: generation.generationId,
+      destinationPath: generation.destinationPath,
+      manifestPath: generation.manifestPath,
+      status: "invalid",
+      manifest: null,
+      sizeBytes: null,
+      error: "Backup database file is missing; orphan manifest preserved for operator inspection."
+    });
+    await expect(readFile(generation.manifestPath)).resolves.toBeInstanceOf(Buffer);
+
+    const next = await createSqliteBackupGeneration(database!, directory!, { prefix: "test", retain: 1 });
+    expect(next.removedGenerations).toEqual([]);
+    await expect(readFile(generation.manifestPath)).resolves.toBeInstanceOf(Buffer);
+  });
+
   it("does not prune any generation when retention is omitted", async () => {
     await setup();
     const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });

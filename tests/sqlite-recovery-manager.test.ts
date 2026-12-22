@@ -46,6 +46,11 @@ describe("SQLite recovery manager diagnostics", () => {
       const manager = new SqliteRecoveryManager(directory);
       const snapshot = await manager.inspect(targetPath);
 
+      expect(snapshot.observation).toEqual({
+        consistency: "component-wise-point-in-time",
+        generationInventory: "rotation-lock-consistent",
+        crossComponentAtomicity: false
+      });
       expect(snapshot.locks.rotation.status).toBe("valid");
       expect(snapshot.locks.target?.status).toBe("valid");
       expect(snapshot.locks.rotation.status === "valid"
@@ -61,6 +66,8 @@ describe("SQLite recovery manager diagnostics", () => {
       await Promise.all([rotation, target]);
 
       const afterRelease = await manager.inspect(targetPath);
+      expect(afterRelease.observation.generationInventory).toBe("rotation-lock-consistent");
+      expect(afterRelease.observation.crossComponentAtomicity).toBe(false);
       expect(afterRelease.locks.rotation.status).toBe("missing");
       expect(afterRelease.locks.target?.status).toBe("missing");
     } finally {

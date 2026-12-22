@@ -16,6 +16,28 @@ export interface SqliteBackupGenerationResult extends SqliteBackupResult {
   readonly removedGenerations: readonly string[];
 }
 
+export class SqliteBackupGenerationRemovalError extends Error {
+  readonly generationId: string;
+  readonly failedStage: "database" | "manifest";
+  readonly databaseRemoved: boolean;
+  readonly manifestRemoved = false;
+  readonly cause: unknown;
+
+  constructor(
+    generationId: string,
+    failedStage: "database" | "manifest",
+    databaseRemoved: boolean,
+    cause: unknown
+  ) {
+    super(`Failed to remove SQLite backup generation ${generationId} during ${failedStage} removal.`);
+    this.name = "SqliteBackupGenerationRemovalError";
+    this.generationId = generationId;
+    this.failedStage = failedStage;
+    this.databaseRemoved = databaseRemoved;
+    this.cause = cause;
+  }
+}
+
 const SAFE_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
 const GENERATION_SUFFIX = /^(.+)-(\d{8}T\d{9}Z)-([a-f0-9-]{36})\.sqlite$/;
 
@@ -89,16 +111,39 @@ async function createSqliteBackupGenerationUnlocked(
     const obsolete = verified.slice(retain);
     const failures: unknown[] = [];
     for (const generation of obsolete) {
+      let databaseRemoved = false;
       try {
         // Remove the database first. If this fails, its verification manifest
         // remains beside the intact backup. If manifest removal fails afterward,
         // only an orphan sidecar remains; it cannot make a missing database look
         // like a usable generation.
         await unlink(generation.path);
+        databaseRemoved = true;
+      } catch (error) {
+        failures.push(new SqliteBackupGenerationRemovalError(
+          generation.name.slice(0, -".sqlite".length),
+          "database",
+          false,
+          error
+        ));
+        continue;
+      }
+
+      try {
         await unlink(generation.path + ".manifest.json");
         removedGenerations.push(generation.name);
       } catch (error) {
-        failures.push(error);
+        // A missing sidecar is already in the desired terminal state.
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          removedGenerations.push(generation.name);
+        } else {
+          failures.push(new SqliteBackupGenerationRemovalError(
+            generation.name.slice(0, -".sqlite".length),
+            "manifest",
+            databaseRemoved,
+            error
+          ));
+        }
       }
     }
     if (failures.length) {

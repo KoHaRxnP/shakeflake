@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, stat, unlink } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 import { backupSqliteDatabase, verifySqliteBackup, type SqliteBackupResult } from "./sqlite-backup.js";
@@ -51,10 +51,13 @@ async function createSqliteBackupGenerationUnlocked(
     backupResult = await backupSqliteDatabase(source, destinationPath, manifestPath);
     await verifySqliteBackup(destinationPath, manifestPath);
   } catch (error) {
-    // A failed creation must not leave a candidate that looks like a generation.
-    // Existing verified generations are untouched because pruning starts later.
-    try { await unlink(manifestPath); } catch { /* best-effort cleanup */ }
-    try { await unlink(destinationPath); } catch { /* best-effort cleanup */ }
+    // Do not remove either published path here. backupSqliteDatabase uses
+    // create-only publication, so an EEXIST failure can mean that a path was
+    // already owned by someone else. It also intentionally leaves a database
+    // published before a manifest-publication failure as unverified evidence.
+    // The listing API reports such a candidate as invalid; operator review can
+    // decide whether it is safe to remove. Staging files are cleaned by the
+    // lower-level backup helper.
     throw error;
   }
 

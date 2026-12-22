@@ -17,6 +17,7 @@ import {
   type SqliteFilesystemLockInspection
 } from "./filesystem-lock.js";
 import {
+  listSqliteBackupGenerations,
   listSqliteBackupGenerationsConsistent,
   type SqliteBackupGenerationInspection
 } from "./sqlite-backup-rotation.js";
@@ -28,7 +29,13 @@ export interface SqliteRecoveryManagerOptions {
 export interface SqliteRecoverySnapshot {
   readonly directoryPath: string;
   readonly prefix: string;
+  /** Completion time for this inspection; component reads are not an atomic snapshot. */
   readonly inspectedAt: string;
+  readonly observation: Readonly<{
+    readonly consistency: "component-wise-point-in-time";
+    readonly generationInventory: "rotation-lock-consistent";
+    readonly crossComponentAtomicity: false;
+  }>;
   readonly generations: readonly SqliteBackupGenerationInspection[];
   readonly restore: SqliteBackupRestoreState | null;
   /** Read-only SQLite integrity inventory for retained rollback databases. */
@@ -78,6 +85,11 @@ export class SqliteRecoveryManager {
       directoryPath: this.#directoryPath,
       prefix: this.#prefix,
       inspectedAt: new Date().toISOString(),
+      observation: Object.freeze({
+        consistency: "component-wise-point-in-time" as const,
+        generationInventory: "rotation-lock-consistent" as const,
+        crossComponentAtomicity: false as const
+      }),
       generations,
       restore,
       rollbackFiles,

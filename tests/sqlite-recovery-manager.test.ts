@@ -1100,4 +1100,40 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(fs.access(journalPath)).rejects.toThrow();
   });
 
+
+  it("rejects generation restore while rotation owns the generation scope", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('backup');");
+    const generation = await createSqliteBackupGeneration(source, directory, { prefix: "test" });
+    source.close();
+
+    const targetPath = join(directory, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('preserve');");
+    target.close();
+    const fs = await import("node:fs/promises");
+    const before = await fs.readFile(targetPath);
+
+    const lockPath = join(resolve(directory), ".test.rotation.lock");
+    let release!: () => void;
+    let acquired!: () => void;
+    const ready = new Promise<void>(resolveReady => { acquired = resolveReady; });
+    const gate = new Promise<void>(resolveGate => { release = resolveGate; });
+    const rotation = withSqliteFilesystemLock(lockPath, async () => {
+      acquired();
+      await gate;
+    });
+    try {
+      await ready;
+      const manager = new SqliteRecoveryManager(directory, { prefix: "test" });
+      await expect(manager.restoreGeneration(generation.generationId, targetPath))
+        .rejects.toThrow(/conflicting Shakeflake filesystem operation lock/);
+      expect(await fs.readFile(targetPath)).toEqual(before);
+    } finally {
+      release();
+      await rotation;
+    }
+  });
+
 });

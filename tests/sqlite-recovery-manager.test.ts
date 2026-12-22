@@ -1298,7 +1298,7 @@ describe("SQLite recovery manager diagnostics", () => {
       hadPreviousTarget: true,
       phase: "previous-moved",
       manifest
-    }) + "\\n");
+    }) + "\n");
 
     const originalTargetBytes = await fs.readFile(targetPath);
     const originalRollbackBytes = await fs.readFile(rollbackPath);
@@ -1330,8 +1330,8 @@ describe("SQLite recovery manager diagnostics", () => {
     const conflictPath = join(directory, conflictNames[0]!);
     expect(await fs.readFile(conflictPath)).toEqual(originalTargetBytes);
     expect(await fs.readFile(rollbackPath)).toEqual(originalRollbackBytes);
-    expect(await fs.access(targetPath)).rejects.toThrow();
-    expect(await fs.access(journalPath)).resolves.toBeUndefined();
+    await expect(fs.access(targetPath)).rejects.toThrow();
+    await expect(fs.access(journalPath)).resolves.toBeUndefined();
 
     await expect(manager.recover(targetPath)).resolves.toMatchObject({
       status: "rolled-back",

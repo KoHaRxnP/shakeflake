@@ -1136,4 +1136,37 @@ describe("SQLite recovery manager diagnostics", () => {
     }
   });
 
+
+  it("surfaces an interrupted-retention orphan manifest and refuses to restore it", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const backupDirectory = join(directory, "backups");
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('backup');");
+    const generation = await createSqliteBackupGeneration(source, backupDirectory, { prefix: "managed" });
+    source.close();
+
+    const databasePath = join(backupDirectory, generation.generationId + ".sqlite");
+    const manifestPath = databasePath + ".manifest.json";
+    const fs = await import("node:fs/promises");
+    await fs.unlink(databasePath);
+
+    const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "managed" });
+    const snapshot = await manager.inspect();
+    const orphan = snapshot.generations.find(item => item.generationId === generation.generationId);
+    expect(orphan).toMatchObject({
+      generationId: generation.generationId,
+      status: "invalid",
+      manifest: null,
+      sizeBytes: null
+    });
+    expect(orphan?.error).toMatch(/database file is missing.*orphan manifest preserved/i);
+    expect(await fs.readFile(manifestPath, "utf8")).toContain("shakeflake-sqlite-backup");
+
+    const targetPath = join(directory, "target.sqlite");
+    await expect(manager.restoreGeneration(generation.generationId, targetPath))
+      .rejects.toThrow(/not verified/);
+    await expect(fs.access(targetPath)).rejects.toThrow();
+    expect(await fs.readFile(manifestPath, "utf8")).toContain("shakeflake-sqlite-backup");
+  });
+
 });

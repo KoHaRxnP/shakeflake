@@ -234,9 +234,9 @@ describe("SQLite restore journal publication failures", () => {
         get(target, property) {
           if (property === "sync") {
             return async () => {
-              const journal = JSON.parse(await fsPromises.readFile(targetPath + ".restore-journal.json", "utf8")) as { rollbackPath: string };
+              const names = await fsPromises.readdir(directoryPath);
               const targetExists = await fsPromises.access(targetPath).then(() => true, () => false);
-              const rollbackExists = await fsPromises.access(journal.rollbackPath).then(() => true, () => false);
+              const rollbackExists = names.some(name => name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"));
               if (!injected && !targetExists && rollbackExists) {
                 injected = true;
                 throw Object.assign(new Error("injected previous-target directory sync failure"), { code: "EIO" });
@@ -281,10 +281,10 @@ describe("SQLite restore journal publication failures", () => {
         get(target, property) {
           if (property === "sync") {
             return async () => {
-              const journal = JSON.parse(await fsPromises.readFile(targetPath + ".restore-journal.json", "utf8")) as { rollbackPath: string; stagedPath: string };
+              const names = await fsPromises.readdir(directoryPath);
               const targetExists = await fsPromises.access(targetPath).then(() => true, () => false);
-              const rollbackExists = await fsPromises.access(journal.rollbackPath).then(() => true, () => false);
-              const stagedExists = await fsPromises.access(journal.stagedPath).then(() => true, () => false);
+              const rollbackExists = names.some(name => name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"));
+              const stagedExists = names.some(name => name.startsWith(".target.sqlite.restore-") && name.endsWith(".tmp"));
               if (!injected && targetExists && rollbackExists && !stagedExists) {
                 injected = true;
                 throw Object.assign(new Error("injected installed-target directory sync failure"), { code: "EIO" });

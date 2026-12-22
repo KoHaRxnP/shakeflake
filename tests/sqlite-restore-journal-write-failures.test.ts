@@ -263,7 +263,7 @@ describe("SQLite restore journal publication failures", () => {
     const retried = await recoverSqliteBackupRestore(targetPath);
     expect(retried).toMatchObject({ status: "completed", reason: null });
     await expect(fsPromises.access(journalPath)).rejects.toThrow();
-    expect(retried.rollbackPath).toMatch(/\\.rollback-[0-9a-f-]{36}\\.sqlite$/);
+    expect(retried.rollbackPath).toMatch(/\.rollback-[0-9a-f-]{36}\.sqlite$/);
     await expect(fsPromises.access(retried.rollbackPath!)).resolves.toBeUndefined();
     await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
   });

@@ -146,7 +146,7 @@ describe("SQLite backup generation retention", () => {
 
   it("reports real partial filesystem progress when a later manifest deletion fails", async () => {
     await setup();
-    const names = ["older-one.sqlite", "older-two.sqlite"];
+    const names = ["older-one.sqlite", "older-two.sqlite", "older-three.sqlite"];
     const candidates = [];
     for (const name of names) {
       const databasePath = join(directory!, name);
@@ -163,9 +163,10 @@ describe("SQLite backup generation retention", () => {
       });
     }
     const failedManifest = candidates[1].path + ".manifest.json";
+    const failedDatabase = candidates[2].path;
     const injectedUnlink = async (path: string): Promise<void> => {
-      if (path === failedManifest) {
-        throw Object.assign(new Error("simulated manifest unlink failure"), { code: "EACCES" });
+      if (path === failedManifest || path === failedDatabase) {
+        throw Object.assign(new Error("simulated unlink failure"), { code: "EACCES" });
       }
       await unlink(path);
     };
@@ -179,17 +180,24 @@ describe("SQLite backup generation retention", () => {
     expect(caught).toBeInstanceOf(SqliteBackupGenerationRetentionError);
     const retentionError = caught as SqliteBackupGenerationRetentionError;
     expect(retentionError.removedGenerations).toEqual(["older-one.sqlite"]);
-    expect(retentionError.errors).toHaveLength(1);
+    expect(retentionError.errors).toHaveLength(2);
     expect(retentionError.errors[0]).toMatchObject({
       generationId: "older-two",
       failedStage: "manifest",
       databaseRemoved: true
+    });
+    expect(retentionError.errors[1]).toMatchObject({
+      generationId: "older-three",
+      failedStage: "database",
+      databaseRemoved: false
     });
 
     await expect(readFile(candidates[0].path)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(candidates[0].path + ".manifest.json")).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(candidates[1].path)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(candidates[1].path + ".manifest.json")).resolves.toBe("manifest");
+    await expect(readFile(candidates[2].path)).resolves.toBe("database");
+    await expect(readFile(candidates[2].path + ".manifest.json")).resolves.toBe("manifest");
   });
 
   it("reports and preserves an orphan manifest left by interrupted deletion", async () => {

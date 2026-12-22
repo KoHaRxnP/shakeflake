@@ -218,4 +218,110 @@ describe("SQLite restore journal publication failures", () => {
     expect(await recoverSqliteBackupRestore(targetPath)).toMatchObject({ status: "nothing-to-recover" });
   });
 
+
+  async function prepareInstalledJournal() {
+    const fixtureResult = await fixture();
+    const journalPath = fixtureResult.targetPath + ".restore-journal.json";
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    let injected = false;
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (path === journalPath && !injected) {
+        injected = true;
+        const error = Object.assign(new Error("injected restore-side journal unlink failure"), { code: "EIO" });
+        throw error;
+      }
+      return originalUnlink(path);
+    });
+    await expect(restoreSqliteBackup(fixtureResult.backupPath, fixtureResult.targetPath, fixtureResult.manifestPath))
+      .rejects.toThrow("injected restore-side journal unlink failure");
+    expect(injected).toBe(true);
+    vi.restoreAllMocks();
+    await expect(fsPromises.access(journalPath)).resolves.toBeUndefined();
+    return { ...fixtureResult, journalPath };
+  }
+
+  it("keeps recovery retryable when recovery itself cannot remove the journal", async () => {
+    const { targetPath, journalPath } = await prepareInstalledJournal();
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    let injected = false;
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (path === journalPath && !injected) {
+        injected = true;
+        const error = Object.assign(new Error("injected recovery journal unlink failure"), { code: "EIO" });
+        throw error;
+      }
+      return originalUnlink(path);
+    });
+
+    await expect(recoverSqliteBackupRestore(targetPath)).rejects.toThrow("injected recovery journal unlink failure");
+    expect(injected).toBe(true);
+    await expect(fsPromises.access(journalPath)).resolves.toBeUndefined();
+    const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as { phase: string };
+    expect(journal.phase).toBe("installed");
+
+    vi.mocked(fsPromises.unlink).mockRestore();
+    const retried = await recoverSqliteBackupRestore(targetPath);
+    expect(retried).toMatchObject({ status: "completed", reason: null });
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+    expect(retried.rollbackPath).toMatch(/\\.rollback-[0-9a-f-]{36}\\.sqlite$/);
+    await expect(fsPromises.access(retried.rollbackPath!)).resolves.toBeUndefined();
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+  });
+
+  it("treats recovery journal removal as committed when its directory sync fails", async () => {
+    const { targetPath, journalPath } = await prepareInstalledJournal();
+    const directoryPath = directory!;
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    const originalOpen = fsPromises.open.bind(fsPromises);
+    let journalRemoved = false;
+    let syncFailureInjected = false;
+
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      await originalUnlink(path);
+      if (path === journalPath) journalRemoved = true;
+    });
+    vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      if (journalRemoved && args[0] === directoryPath && !syncFailureInjected) {
+        return new Proxy(handle, {
+          get(target, property) {
+            if (property === "sync") {
+              return async () => {
+                syncFailureInjected = true;
+                const error = Object.assign(new Error("injected recovery post-commit directory sync failure"), { code: "EIO" });
+                throw error;
+              };
+            }
+            const value = Reflect.get(target, property, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          }
+        });
+      }
+      return handle;
+    });
+
+    await expect(recoverSqliteBackupRestore(targetPath))
+      .rejects.toThrow("injected recovery post-commit directory sync failure");
+    expect(journalRemoved).toBe(true);
+    expect(syncFailureInjected).toBe(true);
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+
+    vi.mocked(fsPromises.unlink).mockRestore();
+    vi.mocked(fsPromises.open).mockRestore();
+    const retried = await recoverSqliteBackupRestore(targetPath);
+    expect(retried).toMatchObject({ status: "nothing-to-recover", rollbackPath: null, reason: null });
+    const files = await fsPromises.readdir(directoryPath);
+    const rollbackName = files.find(name => name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"));
+    expect(rollbackName).toBeDefined();
+    const rollback = new DatabaseSync(join(directoryPath, rollbackName!), { readOnly: true });
+    try {
+      expect(rollback.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { rollback.close(); }
+    const installed = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(installed.prepare("SELECT value FROM sample").get()).toEqual({ value: "replacement" });
+    } finally { installed.close(); }
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+  });
+
 });

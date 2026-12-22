@@ -161,6 +161,15 @@ async function listSqliteBackupGenerationsUnlocked(
       && GENERATION_SUFFIX.exec(entry.name)?.[1] === prefix)
     .map(entry => entry.name)
     .sort((a, b) => b.localeCompare(a));
+  const databaseNames = new Set(candidates);
+  const orphanManifestNames = entries
+    .filter(entry => entry.isFile() && entry.name.endsWith(".sqlite.manifest.json"))
+    .map(entry => entry.name)
+    .filter(name => {
+      const databaseName = name.slice(0, -".manifest.json".length);
+      const match = GENERATION_SUFFIX.exec(databaseName);
+      return match?.[1] === prefix && !databaseNames.has(databaseName);
+    });
 
   const inspections = await Promise.all(candidates.map(async name => {
     const destinationPath = join(directoryPath, name);
@@ -195,6 +204,19 @@ async function listSqliteBackupGenerationsUnlocked(
       });
     }
   }));
+  for (const name of orphanManifestNames) {
+    const destinationPath = join(directoryPath, name.slice(0, -".manifest.json".length));
+    inspections.push(Object.freeze({
+      generationId: name.slice(0, -".sqlite.manifest.json".length),
+      destinationPath,
+      manifestPath: destinationPath + ".manifest.json",
+      status: "invalid" as const,
+      manifest: null,
+      sizeBytes: null,
+      error: "Backup database file is missing; orphan manifest preserved for operator inspection."
+    }));
+  }
+
   inspections.sort((a, b) => {
     if (a.status === "verified" && b.status === "verified" && a.manifest && b.manifest) {
       return b.manifest.createdAt.localeCompare(a.manifest.createdAt)

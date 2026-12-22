@@ -193,11 +193,11 @@ describe("SQLite backup generation retention", () => {
     });
 
     await expect(readFile(candidates[0]!.path)).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(readFile(candidates[0].path + ".manifest.json")).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(readFile(candidates[1].path)).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(readFile(candidates[1].path + ".manifest.json")).resolves.toBe("manifest");
-    await expect(readFile(candidates[2].path)).resolves.toBe("database");
-    await expect(readFile(candidates[2].path + ".manifest.json")).resolves.toBe("manifest");
+    await expect(readFile(candidates[0]!.path + ".manifest.json")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(candidates[1]!.path)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(candidates[1]!.path + ".manifest.json")).resolves.toBe("manifest");
+    await expect(readFile(candidates[2]!.path)).resolves.toBe("database");
+    await expect(readFile(candidates[2]!.path + ".manifest.json")).resolves.toBe("manifest");
   });
 
   it("reports and preserves an orphan manifest left by interrupted deletion", async () => {

@@ -139,8 +139,16 @@ async function createSqliteBackupGenerationUnlocked(
     // Manifest creation time is the primary ordering signal. Filesystem mtime
     // breaks same-millisecond ties for generations created in rapid succession;
     // the ID is a final deterministic fallback if the filesystem clock ties too.
-    verified.sort((a, b) => b.manifest.createdAt.localeCompare(a.manifest.createdAt)
-      || (a.mtimeNs === b.mtimeNs ? b.name.localeCompare(a.name) : a.mtimeNs > b.mtimeNs ? -1 : 1));
+    // The generation created by this call must never be selected as obsolete,
+    // even if the wall clock moved backwards or its manifest timestamp is stale.
+    // It is the operation's newly verified output and must survive retention.
+    const currentName = generationId + ".sqlite";
+    verified.sort((a, b) => {
+      if (a.name === currentName) return b.name === currentName ? 0 : -1;
+      if (b.name === currentName) return 1;
+      return b.manifest.createdAt.localeCompare(a.manifest.createdAt)
+        || (a.mtimeNs === b.mtimeNs ? b.name.localeCompare(a.name) : a.mtimeNs > b.mtimeNs ? -1 : 1);
+    });
     const obsolete = verified.slice(retain);
     for (const generation of obsolete) {
       let databaseRemoved = false;

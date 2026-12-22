@@ -17,7 +17,7 @@ import {
   type SqliteFilesystemLockInspection
 } from "./filesystem-lock.js";
 import {
-  listSqliteBackupGenerations,
+  listSqliteBackupGenerationsConsistent,
   type SqliteBackupGenerationInspection
 } from "./sqlite-backup-rotation.js";
 
@@ -68,7 +68,7 @@ export class SqliteRecoveryManager {
     const rotationLockPath = join(resolve(this.#directoryPath), "." + this.#prefix + ".rotation.lock");
     const targetLockPath = targetPath === undefined ? null : resolve(targetPath) + ".shakeflake-operation.lock";
     const [generations, restore, rollbackFiles, rotationLock, targetLock] = await Promise.all([
-      listSqliteBackupGenerations(this.#directoryPath, { prefix: this.#prefix }),
+      listSqliteBackupGenerationsConsistent(this.#directoryPath, { prefix: this.#prefix }),
       targetPath === undefined ? Promise.resolve(null) : inspectSqliteBackupRestoreState(targetPath),
       targetPath === undefined ? Promise.resolve(null) : listSqliteRollbackFiles(targetPath),
       inspectSqliteFilesystemLock(rotationLockPath),

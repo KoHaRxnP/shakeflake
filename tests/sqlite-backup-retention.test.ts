@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createSqliteBackupGeneration,
-  listSqliteBackupGenerations
+  listSqliteBackupGenerations,
+  listSqliteBackupGenerationsConsistent,
+  withSqliteFilesystemLock
 } from "../packages/audit-store/src/index.js";
 
 describe("SQLite backup generation retention", () => {
@@ -85,4 +87,32 @@ describe("SQLite backup generation retention", () => {
     expect(remaining).toHaveLength(2);
     expect(remaining.every(item => item.status === "verified")).toBe(true);
   });
+
+  it("provides a consistent listing only when the rotation lock is available", async () => {
+    await setup();
+    await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const lockPath = join(directory!, ".test.rotation.lock");
+    let release!: () => void;
+    let acquired!: () => void;
+    const ready = new Promise<void>(resolveReady => { acquired = resolveReady; });
+    const gate = new Promise<void>(resolveGate => { release = resolveGate; });
+    const rotation = withSqliteFilesystemLock(lockPath, async () => {
+      acquired();
+      await gate;
+    });
+    try {
+      await ready;
+      await expect(listSqliteBackupGenerationsConsistent(directory!, { prefix: "test" }))
+        .rejects.toThrow(/conflicting Shakeflake filesystem operation lock/);
+      // The explicitly unlocked API remains available for best-effort diagnostics.
+      await expect(listSqliteBackupGenerations(directory!, { prefix: "test" }))
+        .resolves.toHaveLength(1);
+    } finally {
+      release();
+      await rotation;
+    }
+    await expect(listSqliteBackupGenerationsConsistent(directory!, { prefix: "test" }))
+      .resolves.toHaveLength(1);
+  });
+
 });

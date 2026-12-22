@@ -208,7 +208,12 @@ describe("SQLite restore journal publication failures", () => {
     const recovered = await recoverSqliteBackupRestore(targetPath);
     expect(recovered).toMatchObject({ status: "nothing-to-recover", rollbackPath: null, reason: null });
     const files = await fsPromises.readdir(directoryPath);
-    expect(files.some(name => name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"))).toBe(true);
+    const rollbackName = files.find(name => name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"));
+    expect(rollbackName).toBeDefined();
+    const rollback = new DatabaseSync(join(directoryPath, rollbackName!), { readOnly: true });
+    try {
+      expect(rollback.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { rollback.close(); }
     expect(files.some(name => name.startsWith(".target.sqlite.restore-"))).toBe(false);
     expect(await recoverSqliteBackupRestore(targetPath)).toMatchObject({ status: "nothing-to-recover" });
   });

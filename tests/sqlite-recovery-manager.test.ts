@@ -1212,4 +1212,56 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(await fs.readFile(manifestPath, "utf8")).toContain("shakeflake-sqlite-backup");
   });
 
+
+  it("releases the rotation lock when target-lock acquisition fails and keeps rollback sources unchanged", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('backup');");
+    const generation = await createSqliteBackupGeneration(source, directory, { prefix: "test" });
+    source.close();
+
+    const targetPath = join(directory, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+
+    const manager = new SqliteRecoveryManager(directory, { prefix: "test" });
+    const firstRestore = await manager.restoreGeneration(generation.generationId, targetPath);
+    expect(firstRestore.rollbackPath).not.toBeNull();
+    const rollbackPath = firstRestore.rollbackPath!;
+    const fs = await import("node:fs/promises");
+    const sourceBytes = await fs.readFile(rollbackPath);
+    const targetBytes = await fs.readFile(targetPath);
+
+    const targetLockPath = resolve(targetPath) + ".shakeflake-operation.lock";
+    let release!: () => void;
+    let acquired!: () => void;
+    const ready = new Promise<void>(resolveReady => { acquired = resolveReady; });
+    const gate = new Promise<void>(resolveGate => { release = resolveGate; });
+    const targetLock = withSqliteFilesystemLock(targetLockPath, async () => {
+      acquired();
+      await gate;
+    });
+    try {
+      await ready;
+      await expect(manager.restoreGeneration(generation.generationId, targetPath))
+        .rejects.toThrow(/conflicting Shakeflake filesystem operation lock/);
+      await expect(manager.rollback(targetPath, rollbackPath))
+        .rejects.toThrow(/conflicting Shakeflake filesystem operation lock/);
+      await expect(manager.recover(targetPath))
+        .rejects.toThrow(/conflicting Shakeflake filesystem operation lock/);
+      expect(await fs.readFile(rollbackPath)).toEqual(sourceBytes);
+      expect(await fs.readFile(targetPath)).toEqual(targetBytes);
+    } finally {
+      release();
+      await targetLock;
+    }
+
+    // restoreGeneration acquires rotation -> target. A target-lock conflict
+    // must unwind the outer rotation lock rather than strand the generation scope.
+    await withSqliteFilesystemLock(join(resolve(directory), ".test.rotation.lock"), async () => {});
+    expect(await fs.readFile(rollbackPath)).toEqual(sourceBytes);
+    expect(await fs.readFile(targetPath)).toEqual(targetBytes);
+  });
+
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, stat } from "node:fs/promises";
+import { mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 import { backupSqliteDatabase, verifySqliteBackup, type SqliteBackupResult } from "./sqlite-backup.js";

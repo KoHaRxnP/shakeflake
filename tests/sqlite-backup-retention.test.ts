@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -76,6 +76,28 @@ describe("SQLite backup generation retention", () => {
     expect(remaining.find(item => item.generationId.endsWith("00000000-0000-4000-8000-000000000000"))?.status).toBe("invalid");
     await expect(readFile(invalidPath)).resolves.toBeInstanceOf(Buffer);
     await expect(readFile(invalidManifest)).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("preserves symlink entries that resemble backup generations", async () => {
+    await setup();
+    const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const aliasPath = join(
+      directory!,
+      "test-20261220T123456789Z-00000000-0000-4000-8000-000000000001.sqlite"
+    );
+    await symlink(first.destinationPath, aliasPath);
+    await symlink(first.manifestPath, aliasPath + ".manifest.json");
+
+    const second = await createSqliteBackupGeneration(database!, directory!, {
+      prefix: "test",
+      retain: 1
+    });
+
+    expect(second.removedGenerations).toContain(first.generationId + ".sqlite");
+    expect((await lstat(aliasPath)).isSymbolicLink()).toBe(true);
+    expect((await lstat(aliasPath + ".manifest.json")).isSymbolicLink()).toBe(true);
+    const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(remaining.some(item => item.generationId.endsWith("00000000-0000-4000-8000-000000000001"))).toBe(false);
   });
 
   it("exposes deletion failure stage and the underlying filesystem error", () => {

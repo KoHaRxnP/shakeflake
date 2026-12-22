@@ -76,10 +76,11 @@ interface VerifiedRetentionCandidate {
 /** Internal deletion primitive for deterministic filesystem failure tests. */
 export async function removeObsoleteBackupGenerations(
   obsolete: readonly VerifiedRetentionCandidate[],
-  unlinkFile: (path: string) => Promise<void> = unlink
+  unlinkFile: (path: string) => Promise<void> = unlink,
+  initialFailures: readonly unknown[] = []
 ): Promise<readonly string[]> {
   const removedGenerations: string[] = [];
-  const failures: unknown[] = [];
+  const failures: unknown[] = [...initialFailures];
   for (const generation of obsolete) {
     let databaseRemoved = false;
     try {
@@ -206,7 +207,7 @@ async function createSqliteBackupGenerationUnlocked(
         || (a.mtimeNs === b.mtimeNs ? b.name.localeCompare(a.name) : a.mtimeNs > b.mtimeNs ? -1 : 1);
     });
     const obsolete = verified.slice(retain);
-    removedGenerations.push(...await removeObsoleteBackupGenerations(obsolete));
+    removedGenerations.push(...await removeObsoleteBackupGenerations(obsolete, unlink, failures));
   }
 
   return Object.freeze({

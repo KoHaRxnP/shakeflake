@@ -188,4 +188,21 @@ describe("SQLite backup generation retention", () => {
       .resolves.toHaveLength(1);
   });
 
+
+  it("never prunes the generation created by the current rotation when the clock moves backwards", async () => {
+    await setup();
+    const earlier = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const manifest = JSON.parse(await readFile(earlier.manifestPath, "utf8")) as { createdAt: string };
+    manifest.createdAt = "2099-01-01T00:00:00.000Z";
+    await writeFile(earlier.manifestPath, JSON.stringify(manifest) + "\\n");
+
+    const current = await createSqliteBackupGeneration(database!, directory!, { prefix: "test", retain: 1 });
+    expect(current.removedGenerations).toContain(earlier.generationId + ".sqlite");
+    await expect(readFile(current.destinationPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(current.manifestPath)).resolves.toBeInstanceOf(Buffer);
+    const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(remaining.filter(item => item.status === "verified").map(item => item.generationId))
+      .toEqual([current.generationId]);
+  });
+
 });

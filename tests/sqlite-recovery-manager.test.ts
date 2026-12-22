@@ -17,7 +17,7 @@ describe("SQLite recovery manager diagnostics", () => {
     directory = undefined;
   });
 
-  it("reports rotation and target lock metadata without changing either lock", async () => {
+  it("fails fast during rotation and reports target lock metadata without changing it", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const targetPath = join(directory, "target.sqlite");
     const rotationLockPath = join(resolve(directory), ".shakeflake.rotation.lock");
@@ -44,26 +44,26 @@ describe("SQLite recovery manager diagnostics", () => {
     try {
       await Promise.all([rotationReady, targetReady]);
       const manager = new SqliteRecoveryManager(directory);
-      const snapshot = await manager.inspect(targetPath);
+      await expect(manager.inspect(targetPath)).rejects.toThrow(/conflicting Shakeflake filesystem operation lock/);
 
+      releaseRotation();
+      await rotation;
+
+      const snapshot = await manager.inspect(targetPath);
       expect(snapshot.observation).toEqual({
         consistency: "component-wise-point-in-time",
         generationInventory: "rotation-lock-consistent",
         crossComponentAtomicity: false
       });
-      expect(snapshot.locks.rotation.status).toBe("valid");
+      expect(snapshot.locks.rotation.status).toBe("missing");
       expect(snapshot.locks.target?.status).toBe("valid");
-      expect(snapshot.locks.rotation.status === "valid"
-        ? snapshot.locks.rotation.owner.token
-        : null).toMatch(/^[0-9a-f-]{36}$/i);
       expect(snapshot.locks.target?.status === "valid"
         ? snapshot.locks.target.owner.token
         : null).toMatch(/^[0-9a-f-]{36}$/i);
       expect(snapshot.restore?.status).toBe("none");
 
-      releaseRotation();
       releaseTarget();
-      await Promise.all([rotation, target]);
+      await target;
 
       const afterRelease = await manager.inspect(targetPath);
       expect(afterRelease.observation.generationInventory).toBe("rotation-lock-consistent");

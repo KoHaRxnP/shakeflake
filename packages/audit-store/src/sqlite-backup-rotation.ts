@@ -16,6 +16,16 @@ export interface SqliteBackupGenerationResult extends SqliteBackupResult {
   readonly removedGenerations: readonly string[];
 }
 
+export class SqliteBackupGenerationRetentionError extends AggregateError {
+  readonly removedGenerations: readonly string[];
+
+  constructor(errors: readonly unknown[], removedGenerations: readonly string[]) {
+    super(errors, "One or more obsolete SQLite backup generations could not be removed.");
+    this.name = "SqliteBackupGenerationRetentionError";
+    this.removedGenerations = Object.freeze([...removedGenerations]);
+  }
+}
+
 export class SqliteBackupGenerationRemovalError extends Error {
   readonly generationId: string;
   readonly failedStage: "database" | "manifest";
@@ -194,7 +204,7 @@ async function createSqliteBackupGenerationUnlocked(
       }
     }
     if (failures.length) {
-      throw new AggregateError(failures, "One or more obsolete SQLite backup generations could not be removed.");
+      throw new SqliteBackupGenerationRetentionError(failures, removedGenerations);
     }
   }
 

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   createSqliteBackupGeneration,
   SqliteBackupGenerationRemovalError,
+  SqliteBackupGenerationRetentionError,
   listSqliteBackupGenerations,
   listSqliteBackupGenerationsConsistent,
   withSqliteFilesystemLock
@@ -124,6 +125,22 @@ describe("SQLite backup generation retention", () => {
       manifestRemoved: false,
       cause
     });
+  });
+
+  it("retains completed removals on a partially failed retention pass", () => {
+    const failure = new SqliteBackupGenerationRemovalError(
+      "test-generation", "manifest", true, Object.assign(new Error("permission denied"), { code: "EACCES" })
+    );
+    const error = new SqliteBackupGenerationRetentionError(
+      [failure],
+      ["older-generation.sqlite"]
+    );
+
+    expect(error).toBeInstanceOf(AggregateError);
+    expect(error.name).toBe("SqliteBackupGenerationRetentionError");
+    expect(error.errors).toEqual([failure]);
+    expect(error.removedGenerations).toEqual(["older-generation.sqlite"]);
+    expect(Object.isFrozen(error.removedGenerations)).toBe(true);
   });
 
   it("reports and preserves an orphan manifest left by interrupted deletion", async () => {

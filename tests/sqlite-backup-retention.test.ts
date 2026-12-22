@@ -195,9 +195,9 @@ describe("SQLite backup generation retention", () => {
     await expect(readFile(candidates[0]!.path)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(candidates[0]!.path + ".manifest.json")).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(candidates[1]!.path)).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(readFile(candidates[1]!.path + ".manifest.json")).resolves.toBe("manifest");
-    await expect(readFile(candidates[2]!.path)).resolves.toBe("database");
-    await expect(readFile(candidates[2]!.path + ".manifest.json")).resolves.toBe("manifest");
+    await expect(readFile(candidates[1]!.path + ".manifest.json")).resolves.toEqual(Buffer.from("manifest"));
+    await expect(readFile(candidates[2]!.path)).resolves.toEqual(Buffer.from("database"));
+    await expect(readFile(candidates[2]!.path + ".manifest.json")).resolves.toEqual(Buffer.from("manifest"));
   });
 
   it("reports and preserves an orphan manifest left by interrupted deletion", async () => {
@@ -276,7 +276,7 @@ describe("SQLite backup generation retention", () => {
     const earlier = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
     const manifest = JSON.parse(await readFile(earlier.manifestPath, "utf8")) as { createdAt: string };
     manifest.createdAt = "2099-01-01T00:00:00.000Z";
-    await writeFile(earlier.manifestPath, JSON.stringify(manifest) + "\\n");
+    await writeFile(earlier.manifestPath, JSON.stringify(manifest) + "\n");
 
     const current = await createSqliteBackupGeneration(database!, directory!, { prefix: "test", retain: 1 });
     expect(current.removedGenerations).toContain(earlier.generationId + ".sqlite");

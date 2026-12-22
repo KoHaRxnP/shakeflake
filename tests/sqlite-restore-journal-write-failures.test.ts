@@ -541,4 +541,58 @@ describe("SQLite restore journal publication failures", () => {
     await expect(fsPromises.access(lookalikePath)).resolves.toBeUndefined();
   });
 
+  it("retries recovery after syncing the rollback installation fails", async () => {
+    const { targetPath, stagedPath, journalPath } = await preparePreviousMovedJournal();
+    const directoryPath = directory!;
+    const originalOpen = fsPromises.open.bind(fsPromises);
+    let injected = false;
+
+    vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      if (args[0] !== directoryPath) return handle;
+      return new Proxy(handle, {
+        get(target, property) {
+          if (property === "sync") {
+            return async () => {
+              const names = await fsPromises.readdir(directoryPath);
+              const targetExists = await fsPromises.access(targetPath).then(() => true, () => false);
+              const rollbackExists = names.some(name => name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"));
+              const stagedExists = names.some(name => name.startsWith(".target.sqlite.restore-") && name.endsWith(".tmp"));
+              if (!injected && targetExists && !rollbackExists && stagedExists) {
+                injected = true;
+                throw Object.assign(new Error("injected recovery rollback directory sync failure"), { code: "EIO" });
+              }
+              return target.sync();
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+      });
+    });
+
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null
+    });
+    expect(injected).toBe(true);
+    await expect(fsPromises.access(targetPath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(stagedPath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(journalPath)).resolves.toBeUndefined();
+
+    vi.mocked(fsPromises.open).mockRestore();
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      rollbackPath: null,
+      reason: null
+    });
+    await expect(fsPromises.access(stagedPath)).rejects.toThrow();
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+    const restored = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { restored.close(); }
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+  });
+
 });

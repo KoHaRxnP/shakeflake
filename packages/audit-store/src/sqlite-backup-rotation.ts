@@ -145,7 +145,7 @@ export interface SqliteBackupGenerationInspection {
  * Invalid or incomplete files are returned as inspection results, not hidden.
  * This is a point-in-time filesystem scan, not a locked snapshot.
  */
-export async function listSqliteBackupGenerations(
+async function listSqliteBackupGenerationsUnlocked(
   directoryPath: string,
   options: Pick<SqliteBackupGenerationOptions, "prefix"> = {}
 ): Promise<readonly SqliteBackupGenerationInspection[]> {
@@ -203,4 +203,33 @@ export async function listSqliteBackupGenerations(
     return b.generationId.localeCompare(a.generationId);
   });
   return Object.freeze(inspections);
+}
+
+
+/**
+ * Enumerate and verify generations while holding the same cooperative lock
+ * used by creation and retention. Fails fast when another rotation is active.
+ */
+export async function listSqliteBackupGenerationsConsistent(
+  directoryPath: string,
+  options: Pick<SqliteBackupGenerationOptions, "prefix"> = {}
+): Promise<readonly SqliteBackupGenerationInspection[]> {
+  if (typeof directoryPath !== "string" || !directoryPath.trim()) {
+    throw new TypeError("directoryPath must be a non-empty path.");
+  }
+  const prefix = options.prefix ?? "shakeflake";
+  if (!SAFE_PREFIX.test(prefix)) throw new TypeError("prefix must contain 1-64 filesystem-safe characters.");
+  await mkdir(directoryPath, { recursive: true });
+  const lockPath = join(resolve(directoryPath), "." + prefix + ".rotation.lock");
+  return withSqliteFilesystemLock(lockPath, () =>
+    listSqliteBackupGenerationsUnlocked(directoryPath, { prefix })
+  );
+}
+
+/** Point-in-time, unlocked scan. Use the consistent variant for operational decisions. */
+export async function listSqliteBackupGenerations(
+  directoryPath: string,
+  options: Pick<SqliteBackupGenerationOptions, "prefix"> = {}
+): Promise<readonly SqliteBackupGenerationInspection[]> {
+  return listSqliteBackupGenerationsUnlocked(directoryPath, options);
 }

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeObsoleteBackupGenerations } from "../packages/audit-store/src/sqlite-backup-rotation.js";
 import {
   createSqliteBackupGeneration,
   SqliteBackupGenerationRemovalError,
@@ -141,6 +142,54 @@ describe("SQLite backup generation retention", () => {
     expect(error.errors).toEqual([failure]);
     expect(error.removedGenerations).toEqual(["older-generation.sqlite"]);
     expect(Object.isFrozen(error.removedGenerations)).toBe(true);
+  });
+
+  it("reports real partial filesystem progress when a later manifest deletion fails", async () => {
+    await setup();
+    const names = ["older-one.sqlite", "older-two.sqlite"];
+    const candidates = [];
+    for (const name of names) {
+      const databasePath = join(directory!, name);
+      const manifestPath = databasePath + ".manifest.json";
+      await writeFile(databasePath, "database");
+      await writeFile(manifestPath, "manifest");
+      const databaseInfo = await lstat(databasePath, { bigint: true });
+      const manifestInfo = await lstat(manifestPath, { bigint: true });
+      candidates.push({
+        name,
+        path: databasePath,
+        databaseIdentity: { dev: databaseInfo.dev, ino: databaseInfo.ino, mtimeNs: databaseInfo.mtimeNs },
+        manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs }
+      });
+    }
+    const failedManifest = candidates[1].path + ".manifest.json";
+    const injectedUnlink = async (path: string): Promise<void> => {
+      if (path === failedManifest) {
+        throw Object.assign(new Error("simulated manifest unlink failure"), { code: "EACCES" });
+      }
+      await unlink(path);
+    };
+
+    let caught: unknown;
+    try {
+      await removeObsoleteBackupGenerations(candidates, injectedUnlink);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(SqliteBackupGenerationRetentionError);
+    const retentionError = caught as SqliteBackupGenerationRetentionError;
+    expect(retentionError.removedGenerations).toEqual(["older-one.sqlite"]);
+    expect(retentionError.errors).toHaveLength(1);
+    expect(retentionError.errors[0]).toMatchObject({
+      generationId: "older-two",
+      failedStage: "manifest",
+      databaseRemoved: true
+    });
+
+    await expect(readFile(candidates[0].path)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(candidates[0].path + ".manifest.json")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(candidates[1].path)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(candidates[1].path + ".manifest.json")).resolves.toBe("manifest");
   });
 
   it("reports and preserves an orphan manifest left by interrupted deletion", async () => {

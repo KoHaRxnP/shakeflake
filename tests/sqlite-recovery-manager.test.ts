@@ -599,7 +599,7 @@ describe("SQLite recovery manager diagnostics", () => {
         sha256: "a".repeat(64)
       }
     };
-    await fs.writeFile(journalPath, JSON.stringify(journal) + "\\n");
+    await fs.writeFile(journalPath, JSON.stringify(journal) + "\n");
     const artifactPaths = [targetPath, stagedPath, rollbackPath, journalPath];
     const before = await Promise.all(artifactPaths.map(path => fs.readFile(path)));
 

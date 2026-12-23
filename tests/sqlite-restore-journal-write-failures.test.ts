@@ -66,6 +66,53 @@ describe("SQLite restore journal publication failures", () => {
     expect(await fsPromises.readFile(targetPath)).toEqual(targetBytes);
   });
 
+  it("rejects a journal modified through the opened descriptor during recovery", async () => {
+    const { targetPath, stagedPath, journalPath } = await preparePreviousMovedJournal();
+    const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as {
+      rollbackPath: string;
+    };
+    const rollbackPath = journal.rollbackPath;
+    const journalBytes = await fsPromises.readFile(journalPath);
+    const stagedBytes = await fsPromises.readFile(stagedPath);
+    const rollbackBytes = await fsPromises.readFile(rollbackPath);
+    const originalOpen = fsPromises.open.bind(fsPromises);
+    let mutationInjected = false;
+
+    vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      if (args[0] !== journalPath) return handle;
+      return new Proxy(handle, {
+        get(target, property) {
+          if (property === "read") {
+            return async (...readArgs) => {
+              const result = await target.read(...readArgs);
+              if (!mutationInjected && result.bytesRead > 0) {
+                mutationInjected = true;
+                const changed = Buffer.from(journalBytes);
+                changed[0] = changed[0] === 0x7b ? 0x5b : 0x7b;
+                await fsPromises.writeFile(journalPath, changed);
+              }
+              return result;
+            };
+          }
+          const value = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+      });
+    });
+
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null,
+      reason: "Restore journal is unreadable."
+    });
+    expect(mutationInjected).toBe(true);
+    expect(await fsPromises.readFile(stagedPath)).toEqual(stagedBytes);
+    expect(await fsPromises.readFile(rollbackPath)).toEqual(rollbackBytes);
+    await expect(fsPromises.access(targetPath)).rejects.toThrow();
+    expect(await fsPromises.readFile(journalPath)).not.toEqual(journalBytes);
+  });
+
   it("cleans staging after initial prepared-journal publication fails before the journal exists", async () => {
     const { targetPath, backupPath, manifestPath } = await fixture();
     const journalPath = targetPath + ".restore-journal.json";

@@ -37,6 +37,34 @@ describe("SQLite restore journal publication failures", () => {
     return { targetPath, backupPath: generation.destinationPath, manifestPath: generation.manifestPath };
   }
 
+  it("rejects a symlinked restore journal without changing its target or referent", async () => {
+    const { targetPath } = await fixture();
+    const journalPath = targetPath + ".restore-journal.json";
+    const referentPath = join(directory!, "journal-referent.json");
+    const referentBytes = Buffer.from("{\n  \"not\": \"a restore journal\"\n}\n");
+    await fsPromises.writeFile(referentPath, referentBytes);
+    const targetBytes = await fsPromises.readFile(targetPath);
+
+    try {
+      await fsPromises.symlink(referentPath, journalPath, "file");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (["EPERM", "EACCES", "ENOTSUP", "EOPNOTSUPP"].includes(String(code))) {
+        return;
+      }
+      throw error;
+    }
+
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null,
+      reason: "Restore journal is unreadable."
+    });
+    expect((await fsPromises.lstat(journalPath)).isSymbolicLink()).toBe(true);
+    expect(await fsPromises.readFile(referentPath)).toEqual(referentBytes);
+    expect(await fsPromises.readFile(targetPath)).toEqual(targetBytes);
+  });
+
   it("cleans staging after initial prepared-journal publication fails before the journal exists", async () => {
     const { targetPath, backupPath, manifestPath } = await fixture();
     const journalPath = targetPath + ".restore-journal.json";

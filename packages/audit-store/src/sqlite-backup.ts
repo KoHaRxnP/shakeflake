@@ -353,11 +353,24 @@ const MAX_RESTORE_JOURNAL_BYTES = 64 * 1024;
 
 /** Read a journal through one file handle with a strict byte ceiling. */
 async function readRestoreJournal(path: string): Promise<unknown> {
+  // fstat() alone follows a symlink opened by path. Check the directory entry
+  // first, then bind it to the opened descriptor and recheck after reading.
+  // This rejects observed symlinks and ordinary path replacement, but is not
+  // an atomic open-no-follow primitive against a hostile concurrent writer.
+  const entryBefore = await lstat(path, { bigint: true });
+  if (!entryBefore.isFile()) throw new Error("Restore journal is not a regular file.");
+
   const handle = await open(path, "r");
   try {
-    const metadata = await handle.stat();
-    if (!metadata.isFile()) throw new Error("Restore journal is not a regular file.");
-    if (metadata.size > MAX_RESTORE_JOURNAL_BYTES) {
+    const metadata = await handle.stat({ bigint: true });
+    if (!metadata.isFile()
+      || metadata.dev !== entryBefore.dev || metadata.ino !== entryBefore.ino
+      || metadata.size !== entryBefore.size
+      || metadata.mtimeNs !== entryBefore.mtimeNs
+      || metadata.ctimeNs !== entryBefore.ctimeNs) {
+      throw new Error("Restore journal changed while it was being opened.");
+    }
+    if (metadata.size > BigInt(MAX_RESTORE_JOURNAL_BYTES)) {
       throw new Error("Restore journal exceeds the maximum supported size.");
     }
     const buffer = Buffer.allocUnsafe(MAX_RESTORE_JOURNAL_BYTES + 1);
@@ -370,6 +383,19 @@ async function readRestoreJournal(path: string): Promise<unknown> {
     if (offset > MAX_RESTORE_JOURNAL_BYTES) {
       throw new Error("Restore journal exceeds the maximum supported size.");
     }
+
+    const metadataAfter = await handle.stat({ bigint: true });
+    const entryAfter = await lstat(path, { bigint: true });
+    if (!entryAfter.isFile()
+      || metadataAfter.dev !== metadata.dev || metadataAfter.ino !== metadata.ino
+      || entryAfter.dev !== metadata.dev || entryAfter.ino !== metadata.ino
+      || metadataAfter.size !== metadata.size || metadataAfter.mtimeNs !== metadata.mtimeNs
+      || metadataAfter.ctimeNs !== metadata.ctimeNs
+      || entryAfter.size !== metadata.size || entryAfter.mtimeNs !== metadata.mtimeNs
+      || entryAfter.ctimeNs !== metadata.ctimeNs) {
+      throw new Error("Restore journal changed while it was being read.");
+    }
+
     const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, offset));
     return JSON.parse(text) as unknown;
   } finally {

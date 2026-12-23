@@ -754,6 +754,48 @@ describe("SQLite restore journal publication failures", () => {
   });
 
 
+  it("rejects a staged backup replaced after validation but before installation", async () => {
+    const { targetPath, backupPath, manifestPath } = await fixture();
+    const replacementPath = join(directory!, "replacement-staged-occupant.sqlite");
+    const replacement = new DatabaseSync(replacementPath);
+    replacement.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('substitute');");
+    replacement.close();
+
+    const originalRename = fsPromises.rename.bind(fsPromises);
+    let replacementInjected = false;
+    let stagedPath: string | undefined;
+    vi.spyOn(fsPromises, "rename").mockImplementation(async (sourcePath, destinationPath) => {
+      if (!replacementInjected && destinationPath === targetPath
+        && sourcePath.toString().includes(".target.sqlite.restore-")) {
+        replacementInjected = true;
+        stagedPath = sourcePath.toString();
+        await originalRename(sourcePath, stagedPath + ".validated-original");
+        await fsPromises.copyFile(replacementPath, stagedPath);
+      }
+      return originalRename(sourcePath, destinationPath);
+    });
+
+    await expect(restoreSqliteBackup(backupPath, targetPath, manifestPath))
+      .rejects.toThrow("SQLite database SHA-256 digest does not match the expected value.");
+    expect(replacementInjected).toBe(true);
+    expect(stagedPath).toBeDefined();
+    await expect(fsPromises.access(targetPath)).resolves.toBeUndefined();
+    const journalPath = targetPath + ".restore-journal.json";
+    await expect(fsPromises.access(journalPath)).resolves.toBeUndefined();
+
+    vi.mocked(fsPromises.rename).mockRestore();
+    const recovered = await recoverSqliteBackupRestore(targetPath);
+    expect(recovered).toMatchObject({ status: "rolled-back", rollbackPath: null, reason: null });
+    const restored = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { restored.close(); }
+    expect(await fsPromises.readFile(stagedPath! + ".validated-original")).not.toEqual(
+      await fsPromises.readFile(targetPath)
+    );
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+  });
+
   it("detects a rollback candidate replaced after validation but before installation", async () => {
     const { targetPath, stagedPath, journalPath } = await preparePreviousMovedJournal();
     const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as {

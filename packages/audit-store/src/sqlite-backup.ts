@@ -786,7 +786,11 @@ async function restoreSqliteBackupUnlocked(
     try {
       await rename(stagedPath, target);
       await syncDirectory(targetDirectory);
-      await assertSqliteIntegrityStable(target);
+      // Verify that the installed path still contains the exact staged backup
+      // bytes bound to the manifest before the journal can declare it installed.
+      // This detects ordinary staged-path replacement before the rename; it is
+      // not an atomic no-follow rename against hostile namespace races.
+      await assertSqliteIntegrityStable(target, manifest.sha256);
       await writeRestoreJournal(journalPath, Object.freeze({ ...journal, phase: "installed" }));
     } catch (restoreError) {
       // Do not perform a second, best-effort rollback here: if unlink/rename

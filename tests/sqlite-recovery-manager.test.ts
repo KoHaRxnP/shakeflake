@@ -518,6 +518,33 @@ describe("SQLite recovery manager diagnostics", () => {
     }
   });
 
+  it("rejects oversized restore journals without changing recovery artifacts", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const targetPath = join(directory, "target.sqlite");
+    const stagedPath = join(directory, ".target.sqlite.restore-12345678-1234-4234-8234-123456789abc.tmp");
+    const rollbackPath = targetPath + ".rollback-12345678-1234-4234-8234-123456789abc.sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(targetPath, "preserve-target");
+    await fs.writeFile(stagedPath, "preserve-staged");
+    await fs.writeFile(rollbackPath, "preserve-rollback");
+    await fs.writeFile(journalPath, Buffer.alloc(64 * 1024 + 1, 0x20));
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null,
+      reason: "Restore journal is unreadable."
+    });
+    await expect(manager.inspect(targetPath)).resolves.toMatchObject({
+      restore: { status: "invalid", error: "Restore journal is unreadable." }
+    });
+    expect(await fs.readFile(journalPath)).toHaveLength(64 * 1024 + 1);
+    expect(await fs.readFile(targetPath, "utf8")).toBe("preserve-target");
+    expect(await fs.readFile(stagedPath, "utf8")).toBe("preserve-staged");
+    expect(await fs.readFile(rollbackPath, "utf8")).toBe("preserve-rollback");
+  });
+
   it("recognizes an already-installed rollback after interruption before journal cleanup", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");

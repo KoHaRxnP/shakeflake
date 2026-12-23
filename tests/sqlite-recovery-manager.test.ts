@@ -573,6 +573,49 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(await fs.readFile(rollbackPath, "utf8")).toBe("preserve-rollback");
   });
 
+  it("rejects an impossible previous-moved phase when no previous target existed", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const targetPath = join(directory, "target.sqlite");
+    const stagedPath = join(directory, ".target.sqlite.restore-12345678-1234-4234-8234-123456789abc.tmp");
+    const rollbackPath = targetPath + ".rollback-12345678-1234-4234-8234-123456789abc.sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(targetPath, "preserve-target");
+    await fs.writeFile(stagedPath, "preserve-staged");
+    await fs.writeFile(rollbackPath, "preserve-rollback");
+    const journal = {
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: false,
+      phase: "previous-moved",
+      manifest: {
+        format: "shakeflake-sqlite-backup",
+        formatVersion: 1,
+        createdAt: "2026-12-20T00:00:00.000Z",
+        pagesCopied: 1,
+        sha256: "a".repeat(64)
+      }
+    };
+    await fs.writeFile(journalPath, JSON.stringify(journal) + "\\n");
+    const artifactPaths = [targetPath, stagedPath, rollbackPath, journalPath];
+    const before = await Promise.all(artifactPaths.map(path => fs.readFile(path)));
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null,
+      reason: "Restore journal has an invalid format or target binding."
+    });
+    await expect(manager.inspect(targetPath)).resolves.toMatchObject({
+      restore: { status: "invalid", error: "Restore journal has an invalid format or target binding." }
+    });
+    const after = await Promise.all(artifactPaths.map(path => fs.readFile(path)));
+    for (let index = 0; index < before.length; index++) expect(after[index]).toEqual(before[index]);
+  });
+
   it("recognizes an already-installed rollback after interruption before journal cleanup", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");

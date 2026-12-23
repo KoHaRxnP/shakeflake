@@ -494,7 +494,7 @@ describe("SqliteHttpAuditHeadService", () => {
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
     const journalPath = targetPath + ".restore-journal.json";
-    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const recoveryToken = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
     try {
@@ -553,7 +553,7 @@ describe("SqliteHttpAuditHeadService", () => {
   it("cleans only UUID-scoped orphan restore temporaries when no journal exists", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-orphans-"));
     const targetPath = join(directory, "target.sqlite");
-    const token = "12345678-1234-1234-1234-123456789abc";
+    const token = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
     const journalTemporary = targetPath + ".restore-journal.json.tmp-" + token;
     const unrelated = join(directory, ".target.sqlite.restore-not-a-uuid.tmp");
@@ -577,7 +577,7 @@ describe("SqliteHttpAuditHeadService", () => {
   it.skipIf(process.platform === "win32")("does not follow or remove symlinked orphan cleanup candidates", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-orphan-symlink-"));
     const targetPath = join(directory, "target.sqlite");
-    const token = "12345678-1234-1234-1234-123456789abc";
+    const token = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
     const outsidePath = join(directory, "outside.txt");
     const journalTemporary = targetPath + ".restore-journal.json.tmp-" + token;
@@ -602,7 +602,7 @@ describe("SqliteHttpAuditHeadService", () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-recovery-orphan-malformed-"));
     const targetPath = join(directory, "target.sqlite");
     const journalPath = targetPath + ".restore-journal.json";
-    const token = "12345678-1234-1234-1234-123456789abc";
+    const token = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
     const journalTemporary = journalPath + ".tmp-" + token;
     try {
@@ -630,7 +630,7 @@ describe("SqliteHttpAuditHeadService", () => {
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
     const journalPath = targetPath + ".restore-journal.json";
-    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const recoveryToken = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
     try {
@@ -679,7 +679,7 @@ describe("SqliteHttpAuditHeadService", () => {
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
     const journalPath = targetPath + ".restore-journal.json";
-    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const recoveryToken = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
     try {
@@ -721,7 +721,7 @@ describe("SqliteHttpAuditHeadService", () => {
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
     const journalPath = targetPath + ".restore-journal.json";
-    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const recoveryToken = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
     try {
@@ -763,7 +763,7 @@ describe("SqliteHttpAuditHeadService", () => {
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
     const journalPath = targetPath + ".restore-journal.json";
-    const recoveryToken = "12345678-1234-1234-1234-123456789abc";
+    const recoveryToken = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + recoveryToken + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + recoveryToken + ".sqlite";
     try {
@@ -815,7 +815,7 @@ describe("SqliteHttpAuditHeadService", () => {
     databases.push(source);
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
-    const token = "12345678-1234-1234-1234-123456789abc";
+    const token = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
     const journalPath = targetPath + ".restore-journal.json";
@@ -867,7 +867,7 @@ describe("SqliteHttpAuditHeadService", () => {
     databases.push(source);
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
-    const token = "12345678-1234-1234-1234-123456789abc";
+    const token = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
     const journalPath = targetPath + ".restore-journal.json";
@@ -953,7 +953,7 @@ describe("SqliteHttpAuditHeadService", () => {
     source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
     const backupPath = join(directory, "backup.sqlite");
     const targetPath = join(directory, "target.sqlite");
-    const token = "12345678-1234-1234-1234-123456789abc";
+    const token = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
     const journalPath = targetPath + ".restore-journal.json";
@@ -1097,7 +1097,7 @@ describe("SqliteHttpAuditHeadService", () => {
     const source = new DatabaseSync(":memory:");
     databases.push(source);
     const targetPath = join(directory, "target.sqlite");
-    const token = "12345678-1234-1234-1234-123456789abc";
+    const token = "12345678-1234-4234-8234-123456789abc";
     const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
     const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
     const journalPath = targetPath + ".restore-journal.json";
@@ -1146,7 +1146,7 @@ describe("SqliteHttpAuditHeadService", () => {
         version: 1,
         targetPath,
         stagedPath: unrelatedPath,
-        rollbackPath: targetPath + ".rollback-12345678-1234-1234-1234-123456789abc.sqlite",
+        rollbackPath: targetPath + ".rollback-12345678-1234-4234-8234-123456789abc.sqlite",
         hadPreviousTarget: true,
         phase: "previous-moved",
         manifest: {

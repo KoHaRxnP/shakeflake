@@ -754,6 +754,43 @@ describe("SQLite restore journal publication failures", () => {
   });
 
 
+  it("detects a rollback candidate replaced after validation but before installation", async () => {
+    const { targetPath, stagedPath, journalPath } = await preparePreviousMovedJournal();
+    const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as {
+      rollbackPath: string;
+    };
+    const rollbackPath = journal.rollbackPath;
+    const originalRollback = await fsPromises.readFile(rollbackPath);
+    const stagedBytes = await fsPromises.readFile(stagedPath);
+    const replacementPath = join(directory!, "replacement-occupant.sqlite");
+    const replacement = new DatabaseSync(replacementPath);
+    replacement.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('substitute');");
+    replacement.close();
+
+    const originalRename = fsPromises.rename.bind(fsPromises);
+    let replacementInjected = false;
+    vi.spyOn(fsPromises, "rename").mockImplementation(async (sourcePath, destinationPath) => {
+      if (!replacementInjected && sourcePath === rollbackPath && destinationPath === targetPath) {
+        replacementInjected = true;
+        await originalRename(rollbackPath, rollbackPath + ".validated-original");
+        await fsPromises.copyFile(replacementPath, rollbackPath);
+      }
+      return originalRename(sourcePath, destinationPath);
+    });
+
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath,
+      reason: "Rollback replacement could not be completed; recovery state was preserved for a later retry."
+    });
+    expect(replacementInjected).toBe(true);
+    await expect(fsPromises.access(targetPath)).rejects.toThrow();
+    expect(await fsPromises.readFile(rollbackPath)).not.toEqual(originalRollback);
+    expect(await fsPromises.readFile(rollbackPath + ".validated-original")).toEqual(originalRollback);
+    expect(await fsPromises.readFile(stagedPath)).toEqual(stagedBytes);
+    await expect(fsPromises.access(journalPath)).resolves.toBeUndefined();
+  });
+
   it("preserves an unexpected target when moving it to a conflict path fails", async () => {
     const { targetPath, stagedPath, journalPath } = await preparePreviousMovedJournal();
     const unexpectedBytes = Buffer.from("unexpected target occupant");

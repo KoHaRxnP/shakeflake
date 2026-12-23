@@ -37,7 +37,7 @@ describe("SQLite restore journal publication failures", () => {
     return { targetPath, backupPath: generation.destinationPath, manifestPath: generation.manifestPath };
   }
 
-  it("rejects a symlinked restore journal without changing its target or referent", async () => {
+  it("rejects a symlinked restore journal without changing its target or referent", async ({ skip }) => {
     const { targetPath } = await fixture();
     const journalPath = targetPath + ".restore-journal.json";
     const referentPath = join(directory!, "journal-referent.json");
@@ -50,6 +50,7 @@ describe("SQLite restore journal publication failures", () => {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (["EPERM", "EACCES", "ENOTSUP", "EOPNOTSUPP"].includes(String(code))) {
+        skip();
         return;
       }
       throw error;

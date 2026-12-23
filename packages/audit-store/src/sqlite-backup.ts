@@ -349,6 +349,33 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
+const MAX_RESTORE_JOURNAL_BYTES = 64 * 1024;
+
+/** Read a journal through one file handle with a strict byte ceiling. */
+async function readRestoreJournal(path: string): Promise<unknown> {
+  const handle = await open(path, "r");
+  try {
+    const metadata = await handle.stat();
+    if (!metadata.isFile()) throw new Error("Restore journal is not a regular file.");
+    if (metadata.size > MAX_RESTORE_JOURNAL_BYTES) {
+      throw new Error("Restore journal exceeds the maximum supported size.");
+    }
+    const buffer = Buffer.allocUnsafe(MAX_RESTORE_JOURNAL_BYTES + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset > MAX_RESTORE_JOURNAL_BYTES) {
+      throw new Error("Restore journal exceeds the maximum supported size.");
+    }
+    return JSON.parse(buffer.toString("utf8", 0, offset)) as unknown;
+  } finally {
+    await handle.close();
+  }
+}
+
 function isRestoreJournal(value: unknown, targetPath: string): value is SqliteRestoreJournal {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
@@ -414,9 +441,7 @@ async function recoverSqliteBackupRestoreUnlocked(
 
   let parsed: unknown;
   try {
-    const journalStat = await lstat(journalPath);
-    if (!journalStat.isFile()) throw new Error("Restore journal is not a regular file.");
-    parsed = JSON.parse(await readFile(journalPath, "utf8"));
+    parsed = await readRestoreJournal(journalPath);
   } catch {
     return Object.freeze({ status: "manual-intervention", targetPath: target, rollbackPath: null, reason: "Restore journal is unreadable." });
   }
@@ -598,7 +623,7 @@ export async function inspectSqliteBackupRestoreState(
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(journalPath, "utf8"));
+    parsed = await readRestoreJournal(journalPath);
   } catch {
     return Object.freeze({
       status: "invalid", targetPath: target, journalPath, phase: null,

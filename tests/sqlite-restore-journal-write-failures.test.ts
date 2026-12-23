@@ -677,4 +677,54 @@ describe("SQLite restore journal publication failures", () => {
     await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
   });
 
+
+  it("preserves an unexpected target when moving it to a conflict path fails", async () => {
+    const { targetPath, stagedPath, journalPath } = await preparePreviousMovedJournal();
+    const unexpectedBytes = Buffer.from("unexpected target occupant");
+    await fsPromises.writeFile(targetPath, unexpectedBytes);
+    const originalRename = fsPromises.rename.bind(fsPromises);
+    let injected = false;
+    vi.spyOn(fsPromises, "rename").mockImplementation(async (source, destination) => {
+      if (!injected && source === targetPath && destination.toString().includes(".recovery-conflict-")) {
+        injected = true;
+        throw Object.assign(new Error("injected conflict preservation rename failure"), { code: "EIO" });
+      }
+      return originalRename(source, destination);
+    });
+
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention"
+    });
+    expect(injected).toBe(true);
+    expect(await fsPromises.readFile(targetPath)).toEqual(unexpectedBytes);
+    await expect(fsPromises.access(stagedPath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(journalPath)).resolves.toBeUndefined();
+    const rollbackName = (await fsPromises.readdir(directory!))
+      .find(name => name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"));
+    expect(rollbackName).toBeDefined();
+    const rollbackPath = join(directory!, rollbackName!);
+    const rollback = new DatabaseSync(rollbackPath, { readOnly: true });
+    try {
+      expect(rollback.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { rollback.close(); }
+
+    vi.mocked(fsPromises.rename).mockRestore();
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      rollbackPath: null,
+      reason: null
+    });
+    const restored = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(restored.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { restored.close(); }
+    const conflictName = (await fsPromises.readdir(directory!))
+      .find(name => name.startsWith("target.sqlite.recovery-conflict-"));
+    expect(conflictName).toBeDefined();
+    expect(await fsPromises.readFile(join(directory!, conflictName!))).toEqual(unexpectedBytes);
+    await expect(fsPromises.access(stagedPath)).rejects.toThrow();
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
+  });
+
 });

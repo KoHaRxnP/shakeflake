@@ -362,8 +362,8 @@ function isRestoreJournal(value: unknown, targetPath: string): value is SqliteRe
     && (() => {
       const staged = resolve(record.stagedPath);
       const rollback = resolve(record.rollbackPath);
-      const stagedMatch = staged.match(/^(.+)\.restore-([a-f0-9-]{36})\.tmp$/);
-      const rollbackMatch = rollback.match(/^(.+)\.rollback-([a-f0-9-]{36})\.sqlite$/);
+      const stagedMatch = staged.match(/^(.+)\.restore-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.tmp$/);
+      const rollbackMatch = rollback.match(/^(.+)\.rollback-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.sqlite$/);
       return stagedMatch !== null
         && rollbackMatch !== null
         && stagedMatch[1] === join(dirname(targetPath), "." + basename(targetPath))

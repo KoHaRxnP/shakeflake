@@ -52,3 +52,6 @@ A separate recovery test injects an `EIO` while moving an unexpected target occu
 
 
 Restore-journal validation also requires the staged and rollback paths to share a canonical RFC 4122 version-4 UUID token. A journal with a syntactically UUID-shaped but invalid-version/variant token is rejected before recovery mutates the target, staged file, rollback candidate, or journal.
+
+
+Restore journals are read through a single file handle and are limited to 64 KiB. Recovery and read-only inspection both reject oversized or non-regular journal files before parsing; recovery leaves the journal and all referenced database artifacts untouched for manual intervention. The size ceiling also bounds JSON parsing and allocation for malformed or externally modified sidecars.

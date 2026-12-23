@@ -727,4 +727,38 @@ describe("SQLite restore journal publication failures", () => {
     await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
   });
 
+
+  it("rejects restore journal paths with non-RFC-4122 UUID tokens without touching recovery files", async () => {
+    const { targetPath } = await preparePreviousMovedJournal();
+    const journalPath = targetPath + ".restore-journal.json";
+    const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as {
+      stagedPath: string;
+      rollbackPath: string;
+      phase: string;
+    };
+    expect(journal.phase).toBe("prepared");
+    const invalidToken = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const originalToken = journal.stagedPath.match(/\.restore-([a-f0-9-]{36})\.tmp$/i)?.[1];
+    expect(originalToken).toBeDefined();
+    journal.stagedPath = journal.stagedPath.replace(originalToken!, invalidToken);
+    journal.rollbackPath = journal.rollbackPath.replace(originalToken!, invalidToken);
+    await fsPromises.writeFile(journalPath, JSON.stringify(journal) + "\n");
+
+    const stagedPath = join(directory!, ".target.sqlite.restore-" + originalToken + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + originalToken + ".sqlite";
+    const journalBytes = await fsPromises.readFile(journalPath);
+    const stagedBytes = await fsPromises.readFile(stagedPath);
+    const rollbackBytes = await fsPromises.readFile(rollbackPath);
+
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath: null,
+      reason: "Restore journal has an invalid format or target binding."
+    });
+    expect(await fsPromises.readFile(journalPath)).toEqual(journalBytes);
+    expect(await fsPromises.readFile(stagedPath)).toEqual(stagedBytes);
+    expect(await fsPromises.readFile(rollbackPath)).toEqual(rollbackBytes);
+    await expect(fsPromises.access(targetPath)).rejects.toThrow();
+  });
+
 });

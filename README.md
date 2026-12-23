@@ -49,3 +49,6 @@ Recovery failure testing also covers consecutive faults while preserving an unex
 
 
 A separate recovery test injects an `EIO` while moving an unexpected target occupant to its conflict path. The first attempt leaves the unexpected target, journal, staged replacement, and rollback candidate intact; after the failure is removed, retry restores the original database and preserves the unexpected target bytes in the conflict file. This covers failure of the preservation rename itself, distinct from failures after that rename succeeds.
+
+
+Restore-journal validation also requires the staged and rollback paths to share a canonical RFC 4122 version-4 UUID token. A journal with a syntactically UUID-shaped but invalid-version/variant token is rejected before recovery mutates the target, staged file, rollback candidate, or journal.

@@ -399,6 +399,10 @@ function isRestoreJournal(value: unknown, targetPath: string): value is SqliteRe
         && stagedMatch[2] === rollbackMatch[2];
     })()
     && typeof record.hadPreviousTarget === "boolean"
+    // The implementation publishes previous-moved only after moving an
+    // existing target to its rollback path. A restore that began without a
+    // target can transition directly from prepared to installed.
+    && !(record.hadPreviousTarget === false && record.phase === "previous-moved")
     && ["prepared", "previous-moved", "installed"].includes(String(record.phase))
     && isManifest(record.manifest);
 }

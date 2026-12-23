@@ -84,8 +84,8 @@ describe("SQLite restore journal publication failures", () => {
       return new Proxy(handle, {
         get(target, property) {
           if (property === "read") {
-            return async (...readArgs) => {
-              const result = await target.read(...readArgs);
+            return async (buffer: Buffer, offset: number, length: number, position: number | null) => {
+              const result = await target.read(buffer, offset, length, position);
               if (!mutationInjected && result.bytesRead > 0) {
                 mutationInjected = true;
                 const changed = Buffer.from(journalBytes);

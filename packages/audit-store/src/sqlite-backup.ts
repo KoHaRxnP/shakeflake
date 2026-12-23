@@ -521,8 +521,10 @@ async function recoverSqliteBackupRestoreUnlocked(
     // Never replace the target with an untrusted path occupant (for example,
     // a directory or truncated file) merely because the rollback name exists.
     // Validate before deleting or renaming anything so failure is non-mutating.
+    let rollbackDigest: string;
     try {
-      await assertSqliteIntegrityStable(journal.rollbackPath);
+      rollbackDigest = await hashFile(journal.rollbackPath);
+      await assertSqliteIntegrityStable(journal.rollbackPath, rollbackDigest);
     } catch {
       return Object.freeze({
         status: "manual-intervention",
@@ -547,7 +549,19 @@ async function recoverSqliteBackupRestoreUnlocked(
       await assertPathAbsent(target, "Restore target");
       await rename(journal.rollbackPath, target);
       await syncDirectory(dirname(target));
-      await assertSqliteIntegrityStable(target);
+      try {
+        // Recheck the exact bytes validated above after the path-based rename.
+        // This detects ordinary candidate replacement between validation and
+        // installation; it does not make hostile namespace races impossible.
+        await assertSqliteIntegrityStable(target, rollbackDigest);
+      } catch (error) {
+        // If the candidate changed before rename, put the moved file back at
+        // its journal-owned path so recovery remains fail-closed and retryable.
+        await assertPathAbsent(journal.rollbackPath, "Rollback candidate");
+        await rename(target, journal.rollbackPath);
+        await syncDirectory(dirname(target));
+        throw error;
+      }
     } catch {
       // Keep the journal and all remaining files so the caller can repair the
       // filesystem condition and retry recovery without losing either candidate.

@@ -370,7 +370,8 @@ async function readRestoreJournal(path: string): Promise<unknown> {
     if (offset > MAX_RESTORE_JOURNAL_BYTES) {
       throw new Error("Restore journal exceeds the maximum supported size.");
     }
-    return JSON.parse(buffer.toString("utf8", 0, offset)) as unknown;
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, offset));
+    return JSON.parse(text) as unknown;
   } finally {
     await handle.close();
   }

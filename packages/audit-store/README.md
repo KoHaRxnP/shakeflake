@@ -186,3 +186,8 @@ The final restore-journal removal boundary distinguishes two failures. If unlink
 ### Recovery cleanup failures
 
 Recovery treats staging-file and recognized orphan-temporary cleanup as best-effort housekeeping after it has established a safe database state. A transient failure deleting the journal-associated staged file is retried by the subsequent orphan scan in the same recovery pass. If deletion continues to fail, recovery may still complete the database reconciliation and remove the journal while leaving that UUID-scoped temporary file behind; a later no-journal recovery retries cleanup. The no-journal cleanup scan likewise preserves a file whose unlink fails and can retry it on a later call. Only exact target-bound UUID filename patterns are eligible; lookalike names and unrelated files are preserved. Cleanup failure does not invalidate an already reconciled target, and the retained rollback database is never part of orphan cleanup.
+
+
+### Backup staging publication correlation
+
+For regular staging files, the Recovery Manager inventory compares device/inode identity with the corresponding published database or manifest path. `same-file` identifies the hard-link publication boundary where the final name exists but removal of the temporary name has not completed; `absent` means no corresponding final entry was observed, and `different-file` means both names exist but do not identify the same file. `non-regular` and `unavailable` are conservative observations. This comparison is point-in-time metadata, not a lifecycle-state guarantee: a crash, concurrent non-cooperating writer, or later namespace change can invalidate it. It is diagnostic only and never authorizes cleanup or recovery.

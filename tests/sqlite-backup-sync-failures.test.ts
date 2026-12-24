@@ -1,0 +1,96 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("node:fs/promises", { spy: true });
+import * as fsPromises from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  SqliteRecoveryManager,
+  backupSqliteDatabase
+} from "../packages/audit-store/src/index.js";
+
+describe("SQLite backup directory-sync failures", () => {
+  let directory: string | undefined;
+  let source: DatabaseSync | undefined;
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    source?.close();
+    source = undefined;
+    if (directory) await rm(directory, { recursive: true, force: true });
+    directory = undefined;
+  });
+
+  async function setup(): Promise<{ databasePath: string; manifestPath: string }> {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-backup-sync-"));
+    source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('sync-failure');");
+    return {
+      databasePath: join(directory, "test-20261224T123456789Z-00000000-0000-4000-8000-000000000010.sqlite"),
+      manifestPath: join(directory, "test-20261224T123456789Z-00000000-0000-4000-8000-000000000010.sqlite.manifest.json")
+    };
+  }
+
+  function failDirectorySyncOnCall(failureCall: number): void {
+    const originalOpen = fsPromises.open;
+    let directorySyncCalls = 0;
+    vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      if (args[0] === directory && args[1] === "r") {
+        directorySyncCalls++;
+        if (directorySyncCalls === failureCall) {
+          vi.spyOn(handle, "sync").mockRejectedValue(
+            Object.assign(new Error("injected directory sync failure"), { code: "EIO" })
+          );
+        }
+      }
+      return handle;
+    });
+  }
+
+  it("preserves the published database as an unmanifested candidate when database directory sync fails", async () => {
+    const { databasePath, manifestPath } = await setup();
+    failDirectorySyncOnCall(1);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toThrow("injected directory sync failure");
+
+    await expect(fsPromises.readFile(databasePath)).resolves.toBeInstanceOf(Buffer);
+    await expect(fsPromises.access(manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
+
+    const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      path: databasePath,
+      status: "invalid",
+      manifest: null
+    }));
+    expect(snapshot.temporaryFiles).toHaveLength(0);
+  });
+
+  it("preserves a verified published database and manifest when manifest directory sync fails", async () => {
+    const { databasePath, manifestPath } = await setup();
+    failDirectorySyncOnCall(2);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toThrow("injected directory sync failure");
+
+    const manifest = await fsPromises.readFile(manifestPath, "utf8");
+    expect(JSON.parse(manifest)).toMatchObject({
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      sha256: expect.stringMatching(/^[a-f0-9]{64}$/)
+    });
+    await expect(fsPromises.readFile(databasePath)).resolves.toBeInstanceOf(Buffer);
+
+    const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      path: databasePath,
+      status: "verified",
+      manifest: expect.objectContaining({ format: "shakeflake-sqlite-backup" }),
+      error: null
+    }));
+    expect(snapshot.temporaryFiles).toHaveLength(0);
+  });
+});

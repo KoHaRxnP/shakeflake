@@ -314,7 +314,7 @@ async function listSqliteBackupTemporaryFilesUnlocked(
       }
       return Object.freeze({
         ...candidate, path, status: "regular-file" as const, publishedEntryRelation,
-        sizeBytes: Number(info.size), error: null
+        sizeBytes: info.size <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(info.size) : null, error: null
       });
     } catch (error) {
       return Object.freeze({

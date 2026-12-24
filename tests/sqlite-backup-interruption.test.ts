@@ -107,7 +107,7 @@ async function terminateDuringManifestStage(directory: string, generationId: str
     '  process.stdout.write("manifest-stage-reached\\n");',
     '  setInterval(() => {}, 1000);',
     '})().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });'
-  ].join("\\n");
+  ].join("\n");
   const child = spawn(process.execPath, ["-e", script, directory, generationId], {
     stdio: ["ignore", "pipe", "pipe"]
   });

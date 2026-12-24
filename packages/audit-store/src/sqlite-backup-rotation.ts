@@ -51,17 +51,17 @@ export class SqliteBackupGenerationRemovalError extends Error {
 const SAFE_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
 const GENERATION_SUFFIX = /^(.+)-(\d{8}T\d{9}Z)-([a-f0-9-]{36})\.sqlite$/;
 
-type FileIdentity = { readonly dev: bigint; readonly ino: bigint; readonly mtimeNs: bigint };
+type FileIdentity = { readonly dev: bigint; readonly ino: bigint; readonly mtimeNs: bigint; readonly ctimeNs: bigint };
 
 async function captureRegularFileIdentity(path: string): Promise<FileIdentity> {
   const info = await lstat(path, { bigint: true });
   if (!info.isFile()) throw new Error("Refusing to remove a non-regular backup generation entry: " + path);
-  return Object.freeze({ dev: info.dev, ino: info.ino, mtimeNs: info.mtimeNs });
+  return Object.freeze({ dev: info.dev, ino: info.ino, mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs });
 }
 
 async function assertFileIdentityUnchanged(path: string, expected: FileIdentity): Promise<void> {
   const current = await captureRegularFileIdentity(path);
-  if (current.dev !== expected.dev || current.ino !== expected.ino || current.mtimeNs !== expected.mtimeNs) {
+  if (current.dev !== expected.dev || current.ino !== expected.ino || current.mtimeNs !== expected.mtimeNs || current.ctimeNs !== expected.ctimeNs) {
     throw new Error("Backup generation entry was replaced during retention: " + path);
   }
 }

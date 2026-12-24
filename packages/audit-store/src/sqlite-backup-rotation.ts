@@ -278,10 +278,10 @@ async function listSqliteBackupTemporaryFilesUnlocked(
   prefix: string
 ): Promise<readonly SqliteBackupTemporaryFileInspection[]> {
   const entries = await readdir(directoryPath, { withFileTypes: true });
-  const databaseStaging = new RegExp("^\\\\.(" + prefix + "-\\\\d{8}T\\\\d{9}Z-" + UUID_SUFFIX
-    + ")\\\\.sqlite\\\\.backup-" + UUID_SUFFIX + "\\\\.tmp$");
-  const manifestStaging = new RegExp("^(" + prefix + "-\\\\d{8}T\\\\d{9}Z-" + UUID_SUFFIX
-    + ")\\\\.sqlite\\\\.manifest\\\\.json\\\\.tmp-" + UUID_SUFFIX + "$");
+  const databaseStaging = new RegExp("^\\.(" + prefix + "-\\d{8}T\\d{9}Z-" + UUID_SUFFIX
+    + ")\\.sqlite\\.backup-" + UUID_SUFFIX + "\\.tmp$");
+  const manifestStaging = new RegExp("^(" + prefix + "-\\d{8}T\\d{9}Z-" + UUID_SUFFIX
+    + ")\\.sqlite\\.manifest\\.json\\.tmp-" + UUID_SUFFIX + "$");
   const candidates: Array<{ name: string; generationId: string; kind: "database-staging" | "manifest-staging" }> = [];
   for (const entry of entries) {
     const databaseMatch = databaseStaging.exec(entry.name);

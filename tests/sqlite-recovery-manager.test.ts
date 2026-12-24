@@ -1298,9 +1298,16 @@ describe("SQLite recovery manager diagnostics", () => {
     const nonRegularPath = generation.manifestPath + ".tmp-22345678-1234-4234-8234-123456789abc";
     const symlinkReferentPath = join(directory, "staging-symlink-referent.txt");
     const symlinkPath = generation.manifestPath + ".tmp-32345678-1234-4234-8234-123456789abc";
+    const databaseHardLinkPath = join(
+      backupDirectory,
+      "." + generation.generationId + ".sqlite.backup-42345678-1234-4234-8234-123456789abc.tmp"
+    );
+    const manifestHardLinkPath = generation.manifestPath + ".tmp-42345678-1234-4234-8234-123456789abc";
     const unrelatedPath = join(backupDirectory, ".unrelated.tmp");
     await fs.writeFile(databaseStagingPath, "partial sqlite staging bytes");
     await fs.writeFile(manifestStagingPath, "partial manifest staging bytes");
+    await fs.link(generation.destinationPath, databaseHardLinkPath);
+    await fs.link(generation.manifestPath, manifestHardLinkPath);
     await fs.mkdir(nonRegularPath);
     await fs.writeFile(symlinkReferentPath, "must not be followed or modified");
     await fs.symlink(symlinkReferentPath, symlinkPath);
@@ -1310,7 +1317,7 @@ describe("SQLite recovery manager diagnostics", () => {
 
     const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "managed" });
     const snapshot = await manager.inspect();
-    expect(snapshot.temporaryFiles).toHaveLength(4);
+    expect(snapshot.temporaryFiles).toHaveLength(6);
     expect(snapshot.temporaryFiles).toEqual(expect.arrayContaining([
       expect.objectContaining({
         name: "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp",
@@ -1318,6 +1325,7 @@ describe("SQLite recovery manager diagnostics", () => {
         path: databaseStagingPath,
         kind: "database-staging",
         status: "regular-file",
+        publishedEntryRelation: "different-file",
         sizeBytes: beforeDatabase.byteLength,
         error: null
       }),
@@ -1327,7 +1335,26 @@ describe("SQLite recovery manager diagnostics", () => {
         path: manifestStagingPath,
         kind: "manifest-staging",
         status: "regular-file",
+        publishedEntryRelation: "different-file",
         sizeBytes: beforeManifest.byteLength,
+        error: null
+      }),
+      expect.objectContaining({
+        name: databaseHardLinkPath.split(/[\\/]/).pop(),
+        generationId: generation.generationId,
+        path: databaseHardLinkPath,
+        kind: "database-staging",
+        status: "regular-file",
+        publishedEntryRelation: "same-file",
+        error: null
+      }),
+      expect.objectContaining({
+        name: manifestHardLinkPath.split(/[\\/]/).pop(),
+        generationId: generation.generationId,
+        path: manifestHardLinkPath,
+        kind: "manifest-staging",
+        status: "regular-file",
+        publishedEntryRelation: "same-file",
         error: null
       }),
       expect.objectContaining({
@@ -1336,6 +1363,7 @@ describe("SQLite recovery manager diagnostics", () => {
         path: nonRegularPath,
         kind: "manifest-staging",
         status: "non-regular",
+        publishedEntryRelation: "unavailable",
         sizeBytes: null,
         error: "Temporary backup entry is not a regular file."
       }),

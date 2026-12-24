@@ -280,11 +280,11 @@ async function listSqliteBackupTemporaryFilesUnlocked(
     + "\\\.sqlite\\.backup-" + UUID_SUFFIX + "\\.tmp$");
   const manifestStaging = new RegExp("^" + prefix + "-\\d{8}T\\d{9}Z-" + UUID_SUFFIX
     + "\\\.sqlite\\.manifest\\.json\\.tmp-" + UUID_SUFFIX + "$");
-  const candidates = entries.flatMap(entry => {
-    if (databaseStaging.test(entry.name)) return [{ name: entry.name, kind: "database-staging" as const }];
-    if (manifestStaging.test(entry.name)) return [{ name: entry.name, kind: "manifest-staging" as const }];
-    return [];
-  });
+  const candidates: Array<{ name: string; kind: "database-staging" | "manifest-staging" }> = [];
+  for (const entry of entries) {
+    if (databaseStaging.test(entry.name)) candidates.push({ name: entry.name, kind: "database-staging" });
+    else if (manifestStaging.test(entry.name)) candidates.push({ name: entry.name, kind: "manifest-staging" });
+  }
   const inspections = await Promise.all(candidates.map(async candidate => {
     const path = join(directoryPath, candidate.name);
     try {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { lstat, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeObsoleteBackupGenerations } from "../packages/audit-store/src/sqlite-backup-rotation.js";
@@ -142,6 +142,36 @@ describe("SQLite backup generation retention", () => {
     expect(error.errors).toEqual([failure]);
     expect(error.removedGenerations).toEqual(["older-generation.sqlite"]);
     expect(Object.isFrozen(error.removedGenerations)).toBe(true);
+  });
+
+  it("preserves a backup generation whose contents changed after verification", async () => {
+    await setup();
+    const databasePath = join(directory!, "older.sqlite");
+    const manifestPath = databasePath + ".manifest.json";
+    await writeFile(databasePath, "verified database bytes");
+    await writeFile(manifestPath, "verified manifest bytes");
+    const databaseInfo = await lstat(databasePath, { bigint: true });
+    const manifestInfo = await lstat(manifestPath, { bigint: true });
+    const candidate = {
+      name: "older.sqlite",
+      path: databasePath,
+      databaseIdentity: { dev: databaseInfo.dev, ino: databaseInfo.ino, mtimeNs: databaseInfo.mtimeNs },
+      manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs }
+    };
+
+    await writeFile(databasePath, "modified database bytes with same inode");
+    const changedTime = new Date(Date.now() + 5_000);
+    await utimes(databasePath, changedTime, changedTime);
+
+    await expect(removeObsoleteBackupGenerations([candidate])).rejects.toMatchObject({
+      name: "SqliteBackupGenerationRetentionError",
+      errors: [expect.objectContaining({
+        failedStage: "database",
+        databaseRemoved: false
+      })]
+    });
+    await expect(readFile(databasePath, "utf8")).resolves.toBe("modified database bytes with same inode");
+    await expect(readFile(manifestPath, "utf8")).resolves.toBe("verified manifest bytes");
   });
 
   it("reports real partial filesystem progress when a later manifest deletion fails", async () => {

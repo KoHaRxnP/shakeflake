@@ -62,7 +62,7 @@ describe("SQLite backup directory-sync failures", () => {
 
     const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
     expect(snapshot.generations).toContainEqual(expect.objectContaining({
-      path: databasePath,
+      destinationPath: databasePath,
       status: "invalid",
       manifest: null
     }));
@@ -86,7 +86,7 @@ describe("SQLite backup directory-sync failures", () => {
 
     const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
     expect(snapshot.generations).toContainEqual(expect.objectContaining({
-      path: databasePath,
+      destinationPath: databasePath,
       status: "verified",
       manifest: expect.objectContaining({ format: "shakeflake-sqlite-backup" }),
       error: null

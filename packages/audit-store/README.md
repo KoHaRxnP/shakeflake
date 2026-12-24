@@ -191,3 +191,6 @@ Recovery treats staging-file and recognized orphan-temporary cleanup as best-eff
 ### Backup staging publication correlation
 
 For regular staging files, the Recovery Manager inventory compares device/inode identity with the corresponding published database or manifest path. `same-file` identifies the hard-link publication boundary where the final name exists but removal of the temporary name has not completed; `absent` means no corresponding final entry was observed, and `different-file` means both names exist but do not identify the same file. `non-regular` and `unavailable` are conservative observations. This comparison is point-in-time metadata, not a lifecycle-state guarantee: a crash, concurrent non-cooperating writer, or later namespace change can invalidate it. It is diagnostic only and never authorizes cleanup or recovery.
+
+
+Backup staging-file inventory reports `sizeBytes` only when the filesystem's bigint size is within JavaScript's safe-integer range. Larger files are reported with `sizeBytes: null`; the inspection does not round an exact byte count into an imprecise number.

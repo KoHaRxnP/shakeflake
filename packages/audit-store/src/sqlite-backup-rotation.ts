@@ -61,7 +61,7 @@ async function captureRegularFileIdentity(path: string): Promise<FileIdentity> {
 
 async function assertFileIdentityUnchanged(path: string, expected: FileIdentity): Promise<void> {
   const current = await captureRegularFileIdentity(path);
-  if (current.dev !== expected.dev || current.ino !== expected.ino) {
+  if (current.dev !== expected.dev || current.ino !== expected.ino || current.mtimeNs !== expected.mtimeNs) {
     throw new Error("Backup generation entry was replaced during retention: " + path);
   }
 }

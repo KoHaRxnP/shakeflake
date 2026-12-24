@@ -1411,6 +1411,29 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(await fs.readFile(symlinkReferentPath, "utf8")).toBe("must not be followed or modified");
   });
 
+  it("reports an unknown size when a staging file exceeds safe integer precision", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const backupDirectory = join(directory, "backups");
+    await (await import("node:fs/promises")).mkdir(backupDirectory);
+    const generationId = "managed-20261224T123456789Z-82345678-1234-4234-8234-923456789abc";
+    const stagingPath = join(
+      backupDirectory,
+      "." + generationId + ".sqlite.backup-92345678-1234-4234-8234-923456789abc.tmp"
+    );
+    const fs = await import("node:fs/promises");
+    await fs.writeFile(stagingPath, "");
+    await fs.truncate(stagingPath, Number.MAX_SAFE_INTEGER + 1);
+
+    const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "managed" });
+    const snapshot = await manager.inspect();
+    expect(snapshot.temporaryFiles).toContainEqual(expect.objectContaining({
+      path: stagingPath,
+      status: "regular-file",
+      sizeBytes: null,
+      error: null
+    }));
+  });
+
   it("surfaces an interrupted-retention orphan manifest and refuses to restore it", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const backupDirectory = join(directory, "backups");

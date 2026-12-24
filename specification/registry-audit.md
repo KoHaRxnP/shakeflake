@@ -177,7 +177,7 @@ A verified backup is not a complete disaster-recovery plan. Operators remain res
 
 ### SQLite backup publication interruption states
 
-Backup generation publication has two independently published entries: the database and its manifest. The implementation publishes the database first, then the manifest, using same-filesystem hard links with create-if-absent semantics. The following table describes filesystem states that can remain if a process stops between operations; it is an operation-order model, not a claim that every state has been produced by a process-kill test.
+Backup generation publication has two independently published entries: the database and its manifest. The implementation publishes the database first, then the manifest, using same-filesystem hard links with create-if-absent semantics. The following table describes filesystem states that can remain if a process stops between operations. Child-process interruption tests currently exercise the database-staging window and the database-published-before-manifest window using forced process termination; the remaining rows are operation-order models, not claims that every state has been produced by a process-kill test.
 
 | Interruption boundary | Possible remaining entries | Inventory interpretation |
 | --- | --- | --- |

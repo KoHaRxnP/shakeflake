@@ -150,6 +150,8 @@ describe("SQLite backup generation retention", () => {
     const manifestPath = databasePath + ".manifest.json";
     await writeFile(databasePath, "verified database bytes");
     await writeFile(manifestPath, "verified manifest bytes");
+    const stableTime = new Date("2026-01-01T00:00:00.000Z");
+    await utimes(databasePath, stableTime, stableTime);
     const databaseInfo = await lstat(databasePath, { bigint: true });
     const manifestInfo = await lstat(manifestPath, { bigint: true });
     const candidate = {
@@ -160,8 +162,7 @@ describe("SQLite backup generation retention", () => {
     };
 
     await writeFile(databasePath, "modified database bytes with same inode");
-    const changedTime = new Date(Date.now() + 5_000);
-    await utimes(databasePath, changedTime, changedTime);
+    await utimes(databasePath, stableTime, stableTime);
 
     await expect(removeObsoleteBackupGenerations([candidate])).rejects.toMatchObject({
       name: "SqliteBackupGenerationRetentionError",

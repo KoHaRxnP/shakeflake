@@ -1298,13 +1298,13 @@ describe("SQLite recovery manager diagnostics", () => {
     const nonRegularPath = generation.manifestPath + ".tmp-a2345678-1234-4234-8234-923456789abc";
     const symlinkReferentPath = join(directory, "staging-symlink-referent.txt");
     const symlinkPath = generation.manifestPath + ".tmp-b2345678-1234-4234-8234-923456789abc";
-    const syntheticGenerationId = "managed-20261224T923456789Z-82345678-1234-4234-8234-923456789abc";
+    const syntheticGenerationId = "managed-20261224T123456789Z-82345678-1234-4234-8234-923456789abc";
     const absentPublishedStagingPath = join(
       backupDirectory,
       "." + syntheticGenerationId + ".sqlite.backup-82345678-1234-4234-8234-923456789abc.tmp"
     );
-    const nonRegularPublishedPath = join(backupDirectory, syntheticGenerationId + ".sqlite");
-    const nonRegularPublishedStagingPath = nonRegularPublishedPath + ".manifest.json.tmp-82345678-1234-4234-8234-923456789abc";
+    const nonRegularPublishedManifestPath = join(backupDirectory, syntheticGenerationId + ".sqlite.manifest.json");
+    const nonRegularPublishedStagingPath = nonRegularPublishedManifestPath + ".tmp-82345678-1234-4234-8234-923456789abc";
     await fs.writeFile(absentPublishedStagingPath, "staging without published destination");
     await fs.mkdir(nonRegularPublishedManifestPath);
     await fs.writeFile(nonRegularPublishedStagingPath, "staging beside non-regular destination");

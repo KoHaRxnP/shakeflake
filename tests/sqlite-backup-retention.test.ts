@@ -207,6 +207,41 @@ describe("SQLite backup generation retention", () => {
     await expect(readFile(manifestPath, "utf8")).resolves.toBe("modified manifest bytes with same inode");
   });
 
+  it("reports a changed manifest after database deletion as partial retention", async () => {
+    await setup();
+    const databasePath = join(directory!, "older.sqlite");
+    const manifestPath = databasePath + ".manifest.json";
+    await writeFile(databasePath, "verified database bytes");
+    await writeFile(manifestPath, "verified manifest bytes");
+    const stableTime = new Date("2026-01-01T00:00:00.000Z");
+    await utimes(databasePath, stableTime, stableTime);
+    await utimes(manifestPath, stableTime, stableTime);
+    const databaseInfo = await lstat(databasePath, { bigint: true });
+    const manifestInfo = await lstat(manifestPath, { bigint: true });
+    const candidate = {
+      name: "older.sqlite",
+      path: databasePath,
+      databaseIdentity: { dev: databaseInfo.dev, ino: databaseInfo.ino, mtimeNs: databaseInfo.mtimeNs, ctimeNs: databaseInfo.ctimeNs },
+      manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs, ctimeNs: manifestInfo.ctimeNs }
+    };
+    const unlinkDatabaseThenMutateManifest = async (path: string): Promise<void> => {
+      await unlink(path);
+      await writeFile(manifestPath, "changed manifest after database deletion");
+      await utimes(manifestPath, stableTime, stableTime);
+    };
+
+    await expect(removeObsoleteBackupGenerations([candidate], unlinkDatabaseThenMutateManifest)).rejects.toMatchObject({
+      name: "SqliteBackupGenerationRetentionError",
+      removedGenerations: [],
+      errors: [expect.objectContaining({
+        failedStage: "manifest",
+        databaseRemoved: true
+      })]
+    });
+    await expect(readFile(databasePath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(manifestPath, "utf8")).resolves.toBe("changed manifest after database deletion");
+  });
+
   it("reports real partial filesystem progress when a later manifest deletion fails", async () => {
     await setup();
     const names = ["older-one.sqlite", "older-two.sqlite", "older-three.sqlite"];

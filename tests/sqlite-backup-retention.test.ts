@@ -146,7 +146,7 @@ describe("SQLite backup generation retention", () => {
 
   it("preserves a backup generation whose contents changed after verification", async () => {
     await setup();
-    const databasePath = join(directory!, "test-20261220T123456789Z-00000000-0000-4000-8000-000000000002.sqlite");
+    const databasePath = join(directory!, "older.sqlite");
     const manifestPath = databasePath + ".manifest.json";
     await writeFile(databasePath, "verified database bytes");
     await writeFile(manifestPath, "verified manifest bytes");
@@ -209,7 +209,7 @@ describe("SQLite backup generation retention", () => {
 
   it("reports a changed manifest after database deletion as partial retention", async () => {
     await setup();
-    const databasePath = join(directory!, "older.sqlite");
+    const databasePath = join(directory!, "test-20261220T123456789Z-00000000-0000-4000-8000-000000000002.sqlite");
     const manifestPath = databasePath + ".manifest.json";
     await writeFile(databasePath, "verified database bytes");
     await writeFile(manifestPath, "verified manifest bytes");
@@ -219,7 +219,7 @@ describe("SQLite backup generation retention", () => {
     const databaseInfo = await lstat(databasePath, { bigint: true });
     const manifestInfo = await lstat(manifestPath, { bigint: true });
     const candidate = {
-      name: "older.sqlite",
+      name: "test-20261220T123456789Z-00000000-0000-4000-8000-000000000002.sqlite",
       path: databasePath,
       databaseIdentity: { dev: databaseInfo.dev, ino: databaseInfo.ino, mtimeNs: databaseInfo.mtimeNs, ctimeNs: databaseInfo.ctimeNs },
       manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs, ctimeNs: manifestInfo.ctimeNs }

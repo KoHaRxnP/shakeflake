@@ -1281,6 +1281,52 @@ describe("SQLite recovery manager diagnostics", () => {
   });
 
 
+  it("inventories recognized backup staging files without modifying them", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const backupDirectory = join(directory, "backups");
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('backup');");
+    const generation = await createSqliteBackupGeneration(source, backupDirectory, { prefix: "managed" });
+    source.close();
+
+    const fs = await import("node:fs/promises");
+    const databaseStagingPath = join(
+      backupDirectory,
+      "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp"
+    );
+    const manifestStagingPath = generation.manifestPath + ".tmp-12345678-1234-4234-8234-123456789abc";
+    const unrelatedPath = join(backupDirectory, ".unrelated.tmp");
+    await fs.writeFile(databaseStagingPath, "partial sqlite staging bytes");
+    await fs.writeFile(manifestStagingPath, "partial manifest staging bytes");
+    await fs.writeFile(unrelatedPath, "must not be included");
+    const beforeDatabase = await fs.readFile(databaseStagingPath);
+    const beforeManifest = await fs.readFile(manifestStagingPath);
+
+    const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "managed" });
+    const snapshot = await manager.inspect();
+    expect(snapshot.temporaryFiles).toEqual([
+      expect.objectContaining({
+        name: "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp",
+        path: databaseStagingPath,
+        kind: "database-staging",
+        status: "regular-file",
+        sizeBytes: beforeDatabase.byteLength,
+        error: null
+      }),
+      expect.objectContaining({
+        name: generation.generationId + ".sqlite.manifest.json.tmp-12345678-1234-4234-8234-123456789abc",
+        path: manifestStagingPath,
+        kind: "manifest-staging",
+        status: "regular-file",
+        sizeBytes: beforeManifest.byteLength,
+        error: null
+      })
+    ]);
+    expect(await fs.readFile(databaseStagingPath)).toEqual(beforeDatabase);
+    expect(await fs.readFile(manifestStagingPath)).toEqual(beforeManifest);
+    expect(await fs.readFile(unrelatedPath, "utf8")).toBe("must not be included");
+  });
+
   it("surfaces an interrupted-retention orphan manifest and refuses to restore it", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const backupDirectory = join(directory, "backups");

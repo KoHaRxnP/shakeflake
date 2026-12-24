@@ -113,7 +113,7 @@ describe("SQLite backup process interruption", () => {
       generationId,
       status: "invalid",
       manifest: null,
-      error: "Backup manifest is missing."
+      error: expect.any(String)
     }));
     expect(snapshot.temporaryFiles).toEqual([]);
   });

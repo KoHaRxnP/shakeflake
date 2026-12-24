@@ -262,6 +262,8 @@ export interface SqliteBackupTemporaryFileInspection {
   readonly path: string;
   readonly kind: "database-staging" | "manifest-staging";
   readonly status: "regular-file" | "non-regular" | "unavailable";
+  /** Point-in-time identity comparison with the corresponding published path. */
+  readonly publishedEntryRelation: "absent" | "same-file" | "different-file" | "non-regular" | "unavailable";
   readonly sizeBytes: number | null;
   readonly error: string | null;
 }
@@ -291,21 +293,33 @@ async function listSqliteBackupTemporaryFilesUnlocked(
   }
   const inspections = await Promise.all(candidates.map(async candidate => {
     const path = join(directoryPath, candidate.name);
+    const publishedPath = join(directoryPath, candidate.generationId
+      + (candidate.kind === "database-staging" ? ".sqlite" : ".sqlite.manifest.json"));
     try {
-      const info = await lstat(path);
+      const info = await lstat(path, { bigint: true });
+      if (!info.isFile()) {
+        return Object.freeze({
+          ...candidate, path, status: "non-regular" as const,
+          publishedEntryRelation: "unavailable" as const, sizeBytes: null,
+          error: "Temporary backup entry is not a regular file."
+        });
+      }
+      let publishedEntryRelation: SqliteBackupTemporaryFileInspection["publishedEntryRelation"];
+      try {
+        const published = await lstat(publishedPath, { bigint: true });
+        publishedEntryRelation = !published.isFile() ? "non-regular"
+          : published.dev === info.dev && published.ino === info.ino ? "same-file" : "different-file";
+      } catch (error) {
+        publishedEntryRelation = (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "unavailable";
+      }
       return Object.freeze({
-        ...candidate,
-        path,
-        status: info.isFile() ? "regular-file" as const : "non-regular" as const,
-        sizeBytes: info.isFile() ? info.size : null,
-        error: info.isFile() ? null : "Temporary backup entry is not a regular file."
+        ...candidate, path, status: "regular-file" as const, publishedEntryRelation,
+        sizeBytes: Number(info.size), error: null
       });
     } catch (error) {
       return Object.freeze({
-        ...candidate,
-        path,
-        status: "unavailable" as const,
-        sizeBytes: null,
+        ...candidate, path, status: "unavailable" as const,
+        publishedEntryRelation: "unavailable" as const, sizeBytes: null,
         error: error instanceof Error ? error.message : "Temporary backup entry could not be inspected."
       });
     }

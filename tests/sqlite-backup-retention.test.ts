@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { lstat, mkdtemp, readFile, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
+import { link, lstat, mkdtemp, readFile, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeObsoleteBackupGenerations } from "../packages/audit-store/src/sqlite-backup-rotation.js";
@@ -51,6 +51,29 @@ describe("SQLite backup generation retention", () => {
     await expect(readFile(second.manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(third.destinationPath)).resolves.toBeInstanceOf(Buffer);
     await expect(readFile(third.manifestPath)).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("keeps a published generation valid when same-inode staging aliases remain", async () => {
+    await setup();
+    const generation = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const databaseStagingAlias = join(
+      directory!,
+      "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp"
+    );
+    const manifestStagingAlias = generation.manifestPath + ".tmp-12345678-1234-4234-8234-123456789abc";
+
+    await link(generation.destinationPath, databaseStagingAlias);
+    await link(generation.manifestPath, manifestStagingAlias);
+
+    const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toMatchObject({
+      generationId: generation.generationId,
+      status: "valid",
+      manifest: expect.objectContaining({ sha256: expect.any(String) })
+    });
+    await expect(readFile(databaseStagingAlias)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(manifestStagingAlias)).resolves.toBeInstanceOf(Buffer);
   });
 
   it("preserves invalid and unmanifested generation candidates during pruning", async () => {

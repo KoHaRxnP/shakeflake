@@ -257,6 +257,8 @@ export interface SqliteBackupGenerationInspection {
 
 export interface SqliteBackupTemporaryFileInspection {
   readonly name: string;
+  /** Generation identity parsed from the staging filename; not proof of lifecycle state. */
+  readonly generationId: string;
   readonly path: string;
   readonly kind: "database-staging" | "manifest-staging";
   readonly status: "regular-file" | "non-regular" | "unavailable";
@@ -276,14 +278,16 @@ async function listSqliteBackupTemporaryFilesUnlocked(
   prefix: string
 ): Promise<readonly SqliteBackupTemporaryFileInspection[]> {
   const entries = await readdir(directoryPath, { withFileTypes: true });
-  const databaseStaging = new RegExp("^\\." + prefix + "-\\d{8}T\\d{9}Z-" + UUID_SUFFIX
-    + "\\\.sqlite\\.backup-" + UUID_SUFFIX + "\\.tmp$");
-  const manifestStaging = new RegExp("^" + prefix + "-\\d{8}T\\d{9}Z-" + UUID_SUFFIX
-    + "\\\.sqlite\\.manifest\\.json\\.tmp-" + UUID_SUFFIX + "$");
-  const candidates: Array<{ name: string; kind: "database-staging" | "manifest-staging" }> = [];
+  const databaseStaging = new RegExp("^\\\\.(" + prefix + "-\\\\d{8}T\\\\d{9}Z-" + UUID_SUFFIX
+    + ")\\\\.sqlite\\\\.backup-" + UUID_SUFFIX + "\\\\.tmp$");
+  const manifestStaging = new RegExp("^(" + prefix + "-\\\\d{8}T\\\\d{9}Z-" + UUID_SUFFIX
+    + ")\\\\.sqlite\\\\.manifest\\\\.json\\\\.tmp-" + UUID_SUFFIX + "$");
+  const candidates: Array<{ name: string; generationId: string; kind: "database-staging" | "manifest-staging" }> = [];
   for (const entry of entries) {
-    if (databaseStaging.test(entry.name)) candidates.push({ name: entry.name, kind: "database-staging" });
-    else if (manifestStaging.test(entry.name)) candidates.push({ name: entry.name, kind: "manifest-staging" });
+    const databaseMatch = databaseStaging.exec(entry.name);
+    const manifestMatch = manifestStaging.exec(entry.name);
+    if (databaseMatch?.[1]) candidates.push({ name: entry.name, generationId: databaseMatch[1], kind: "database-staging" });
+    else if (manifestMatch?.[1]) candidates.push({ name: entry.name, generationId: manifestMatch[1], kind: "manifest-staging" });
   }
   const inspections = await Promise.all(candidates.map(async candidate => {
     const path = join(directoryPath, candidate.name);

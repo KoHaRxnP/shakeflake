@@ -69,7 +69,7 @@ describe("SQLite backup generation retention", () => {
     expect(remaining).toHaveLength(1);
     expect(remaining[0]).toMatchObject({
       generationId: generation.generationId,
-      status: "valid",
+      status: "verified",
       manifest: expect.objectContaining({ sha256: expect.any(String) })
     });
     await expect(readFile(databaseStagingAlias)).resolves.toBeInstanceOf(Buffer);

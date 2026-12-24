@@ -93,4 +93,43 @@ describe("SQLite backup directory-sync failures", () => {
     }));
     expect(snapshot.temporaryFiles).toHaveLength(0);
   });
+
+  it("refuses to retry over an unmanifested database left by a directory-sync failure", async () => {
+    const { databasePath, manifestPath } = await setup();
+    failDirectorySyncOnCall(1);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toThrow("injected directory sync failure");
+    const publishedDatabase = await fsPromises.readFile(databasePath);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toMatchObject({ code: "EEXIST" });
+
+    await expect(fsPromises.readFile(databasePath)).resolves.toEqual(publishedDatabase);
+    await expect(fsPromises.access(manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
+    const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      destinationPath: databasePath, status: "invalid", manifest: null
+    }));
+  });
+
+  it("refuses to retry over a verified generation left by the manifest directory-sync failure", async () => {
+    const { databasePath, manifestPath } = await setup();
+    failDirectorySyncOnCall(2);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toThrow("injected directory sync failure");
+    const publishedDatabase = await fsPromises.readFile(databasePath);
+    const publishedManifest = await fsPromises.readFile(manifestPath);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toMatchObject({ code: "EEXIST" });
+
+    await expect(fsPromises.readFile(databasePath)).resolves.toEqual(publishedDatabase);
+    await expect(fsPromises.readFile(manifestPath)).resolves.toEqual(publishedManifest);
+    const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      destinationPath: databasePath, status: "verified", error: null
+    }));
+  });
 });

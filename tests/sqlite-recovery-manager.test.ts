@@ -1296,17 +1296,21 @@ describe("SQLite recovery manager diagnostics", () => {
     );
     const manifestStagingPath = generation.manifestPath + ".tmp-12345678-1234-4234-8234-123456789abc";
     const nonRegularPath = generation.manifestPath + ".tmp-22345678-1234-4234-8234-123456789abc";
+    const symlinkReferentPath = join(directory, "staging-symlink-referent.txt");
+    const symlinkPath = generation.manifestPath + ".tmp-32345678-1234-4234-8234-123456789abc";
     const unrelatedPath = join(backupDirectory, ".unrelated.tmp");
     await fs.writeFile(databaseStagingPath, "partial sqlite staging bytes");
     await fs.writeFile(manifestStagingPath, "partial manifest staging bytes");
     await fs.mkdir(nonRegularPath);
+    await fs.writeFile(symlinkReferentPath, "must not be followed or modified");
+    await fs.symlink(symlinkReferentPath, symlinkPath);
     await fs.writeFile(unrelatedPath, "must not be included");
     const beforeDatabase = await fs.readFile(databaseStagingPath);
     const beforeManifest = await fs.readFile(manifestStagingPath);
 
     const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "managed" });
     const snapshot = await manager.inspect();
-    expect(snapshot.temporaryFiles).toHaveLength(3);
+    expect(snapshot.temporaryFiles).toHaveLength(4);
     expect(snapshot.temporaryFiles).toEqual(expect.arrayContaining([
       expect.objectContaining({
         name: "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp",
@@ -1334,11 +1338,21 @@ describe("SQLite recovery manager diagnostics", () => {
         status: "non-regular",
         sizeBytes: null,
         error: "Temporary backup entry is not a regular file."
+      }),
+      expect.objectContaining({
+        name: symlinkPath.split(/[\\/]/).pop(),
+        generationId: generation.generationId,
+        path: symlinkPath,
+        kind: "manifest-staging",
+        status: "non-regular",
+        sizeBytes: null,
+        error: "Temporary backup entry is not a regular file."
       })
     ]));
     expect(await fs.readFile(databaseStagingPath)).toEqual(beforeDatabase);
     expect(await fs.readFile(manifestStagingPath)).toEqual(beforeManifest);
     expect(await fs.readFile(unrelatedPath, "utf8")).toBe("must not be included");
+    expect(await fs.readFile(symlinkReferentPath, "utf8")).toBe("must not be followed or modified");
   });
 
   it("surfaces an interrupted-retention orphan manifest and refuses to restore it", async () => {

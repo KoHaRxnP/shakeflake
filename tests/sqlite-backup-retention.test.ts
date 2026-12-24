@@ -146,7 +146,7 @@ describe("SQLite backup generation retention", () => {
 
   it("preserves a backup generation whose contents changed after verification", async () => {
     await setup();
-    const databasePath = join(directory!, "older.sqlite");
+    const databasePath = join(directory!, "test-20261220T123456789Z-00000000-0000-4000-8000-000000000002.sqlite");
     const manifestPath = databasePath + ".manifest.json";
     await writeFile(databasePath, "verified database bytes");
     await writeFile(manifestPath, "verified manifest bytes");
@@ -240,6 +240,24 @@ describe("SQLite backup generation retention", () => {
     });
     await expect(readFile(databasePath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(manifestPath, "utf8")).resolves.toBe("changed manifest after database deletion");
+
+    const inventory = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(inventory).toContainEqual(expect.objectContaining({
+      generationId: "test-20261220T123456789Z-00000000-0000-4000-8000-000000000002",
+      status: "invalid",
+      manifest: null,
+      error: "Backup database file is missing; orphan manifest preserved for operator inspection."
+    }));
+
+    const next = await createSqliteBackupGeneration(database!, directory!, { prefix: "test", retain: 1 });
+    expect(next.removedGenerations).toEqual([]);
+    await expect(readFile(manifestPath, "utf8")).resolves.toBe("changed manifest after database deletion");
+    const retriedInventory = await listSqliteBackupGenerations(directory!, { prefix: "test" });
+    expect(retriedInventory).toContainEqual(expect.objectContaining({
+      generationId: "test-20261220T123456789Z-00000000-0000-4000-8000-000000000002",
+      status: "invalid",
+      error: "Backup database file is missing; orphan manifest preserved for operator inspection."
+    }));
   });
 
   it("reports real partial filesystem progress when a later manifest deletion fails", async () => {

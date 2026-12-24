@@ -1292,27 +1292,27 @@ describe("SQLite recovery manager diagnostics", () => {
     const fs = await import("node:fs/promises");
     const databaseStagingPath = join(
       backupDirectory,
-      "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp"
+      "." + generation.generationId + ".sqlite.backup-92345678-1234-4234-8234-923456789abc.tmp"
     );
-    const manifestStagingPath = generation.manifestPath + ".tmp-12345678-1234-4234-8234-123456789abc";
-    const nonRegularPath = generation.manifestPath + ".tmp-22345678-1234-4234-8234-123456789abc";
+    const manifestStagingPath = generation.manifestPath + ".tmp-92345678-1234-4234-8234-923456789abc";
+    const nonRegularPath = generation.manifestPath + ".tmp-a2345678-1234-4234-8234-923456789abc";
     const symlinkReferentPath = join(directory, "staging-symlink-referent.txt");
-    const symlinkPath = generation.manifestPath + ".tmp-32345678-1234-4234-8234-123456789abc";
-    const syntheticGenerationId = "managed-20261224T123456789Z-52345678-1234-4234-8234-123456789abc";
+    const symlinkPath = generation.manifestPath + ".tmp-b2345678-1234-4234-8234-923456789abc";
+    const syntheticGenerationId = "managed-20261224T923456789Z-82345678-1234-4234-8234-923456789abc";
     const absentPublishedStagingPath = join(
       backupDirectory,
-      "." + syntheticGenerationId + ".sqlite.backup-52345678-1234-4234-8234-123456789abc.tmp"
+      "." + syntheticGenerationId + ".sqlite.backup-82345678-1234-4234-8234-923456789abc.tmp"
     );
     const nonRegularPublishedPath = join(backupDirectory, syntheticGenerationId + ".sqlite");
-    const nonRegularPublishedStagingPath = nonRegularPublishedPath + ".manifest.json.tmp-52345678-1234-4234-8234-123456789abc";
+    const nonRegularPublishedStagingPath = nonRegularPublishedPath + ".manifest.json.tmp-82345678-1234-4234-8234-923456789abc";
     await fs.writeFile(absentPublishedStagingPath, "staging without published destination");
-    await fs.mkdir(nonRegularPublishedPath);
+    await fs.mkdir(nonRegularPublishedManifestPath);
     await fs.writeFile(nonRegularPublishedStagingPath, "staging beside non-regular destination");
     const databaseHardLinkPath = join(
       backupDirectory,
-      "." + generation.generationId + ".sqlite.backup-42345678-1234-4234-8234-123456789abc.tmp"
+      "." + generation.generationId + ".sqlite.backup-c2345678-1234-4234-8234-923456789abc.tmp"
     );
-    const manifestHardLinkPath = generation.manifestPath + ".tmp-42345678-1234-4234-8234-123456789abc";
+    const manifestHardLinkPath = generation.manifestPath + ".tmp-c2345678-1234-4234-8234-923456789abc";
     const unrelatedPath = join(backupDirectory, ".unrelated.tmp");
     await fs.writeFile(databaseStagingPath, "partial sqlite staging bytes");
     await fs.writeFile(manifestStagingPath, "partial manifest staging bytes");
@@ -1330,7 +1330,7 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(snapshot.temporaryFiles).toHaveLength(8);
     expect(snapshot.temporaryFiles).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        name: "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp",
+        name: "." + generation.generationId + ".sqlite.backup-92345678-1234-4234-8234-923456789abc.tmp",
         generationId: generation.generationId,
         path: databaseStagingPath,
         kind: "database-staging",
@@ -1340,7 +1340,7 @@ describe("SQLite recovery manager diagnostics", () => {
         error: null
       }),
       expect.objectContaining({
-        name: generation.generationId + ".sqlite.manifest.json.tmp-12345678-1234-4234-8234-123456789abc",
+        name: generation.generationId + ".sqlite.manifest.json.tmp-92345678-1234-4234-8234-923456789abc",
         generationId: generation.generationId,
         path: manifestStagingPath,
         kind: "manifest-staging",

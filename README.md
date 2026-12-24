@@ -65,3 +65,5 @@ The read-only Recovery Manager snapshot includes recognized database and manifes
 Staging inventory entries also expose the generation ID encoded in their filename, so database and manifest temporary artifacts can be correlated with each other and with the generation inventory. This is an identifier-only correlation: it does not infer the backup operation's exact interruption point or authorize cleanup.
 
 The inventory uses non-following metadata inspection: a matching symlink is reported as a non-regular entry, and its referent is not read or changed.
+
+Process-interruption tests use child processes and forced termination to exercise two backup publication windows: an interrupted native SQLite backup that leaves a database staging file, and a database published before its manifest exists. The tests then inspect the resulting filesystem state through `SqliteRecoveryManager`; they do not claim to exercise every filesystem or power-loss failure mode.

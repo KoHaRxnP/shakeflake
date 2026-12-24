@@ -67,3 +67,7 @@ Staging inventory entries also expose the generation ID encoded in their filenam
 The inventory uses non-following metadata inspection: a matching symlink is reported as a non-regular entry, and its referent is not read or changed.
 
 Process-interruption tests use child processes and forced termination to exercise four backup publication windows: an interrupted native SQLite backup that leaves a database staging file, a database published before its manifest exists, a manifest staging file left after database publication, and a manifest published while its staging hard link still exists. The tests then inspect the resulting filesystem state through `SqliteRecoveryManager`; they do not claim to exercise every filesystem or power-loss failure mode.
+
+### SQLite backup publication errors
+
+A failed backup call does not always mean that no generation was published. If directory sync fails after the database file is published but before its manifest is published, the database remains as an unmanifested candidate and is reported as invalid by recovery inspection. If directory sync fails after both the database and manifest are published, the call still rejects, but the generation may already be verifiable. Callers handling backup errors should inspect the destination generation before retrying or reporting that no backup exists; retries must not assume the original destination is absent. Injected-I/O tests cover both publication boundaries. These tests describe application-visible filesystem state and do not establish power-loss durability.

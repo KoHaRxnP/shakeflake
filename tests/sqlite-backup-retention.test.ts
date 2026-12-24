@@ -70,14 +70,36 @@ describe("SQLite backup generation retention", () => {
       sha256: "0".repeat(64)
     }));
 
+    const unmanifestedPath = join(directory!, "test-20261220T123456789Z-00000000-0000-4000-8000-000000000002.sqlite");
+    const orphanManifestPath = join(directory!, "test-20261220T123456789Z-00000000-0000-4000-8000-000000000003.sqlite.manifest.json");
+    await writeFile(unmanifestedPath, "database published before manifest");
+    await writeFile(orphanManifestPath, JSON.stringify({
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T12:34:56.789Z",
+      pagesCopied: 1,
+      sha256: "0".repeat(64)
+    }));
+
     const third = await createSqliteBackupGeneration(database!, directory!, { prefix: "test", retain: 1 });
     expect(third.removedGenerations).toContain(first.generationId + ".sqlite");
     const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
     expect(remaining.map(item => item.generationId)).toContain(third.generationId);
     expect(remaining.map(item => item.generationId)).not.toContain(second.generationId);
     expect(remaining.find(item => item.generationId.endsWith("00000000-0000-4000-8000-000000000000"))?.status).toBe("invalid");
+    expect(remaining.find(item => item.generationId.endsWith("00000000-0000-4000-8000-000000000002"))).toMatchObject({
+      status: "invalid",
+      manifest: null
+    });
+    expect(remaining.find(item => item.generationId.endsWith("00000000-0000-4000-8000-000000000003"))).toMatchObject({
+      status: "invalid",
+      destinationPath: join(directory!, "test-20261220T123456789Z-00000000-0000-4000-8000-000000000003.sqlite"),
+      manifestPath: orphanManifestPath
+    });
     await expect(readFile(invalidPath)).resolves.toBeInstanceOf(Buffer);
     await expect(readFile(invalidManifest)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(unmanifestedPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(orphanManifestPath)).resolves.toBeInstanceOf(Buffer);
   });
 
   it("preserves symlink entries that resemble backup generations", async () => {

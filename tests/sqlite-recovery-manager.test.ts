@@ -1310,6 +1310,7 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(snapshot.temporaryFiles).toEqual(expect.arrayContaining([
       expect.objectContaining({
         name: "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp",
+        generationId: generation.generationId,
         path: databaseStagingPath,
         kind: "database-staging",
         status: "regular-file",
@@ -1318,6 +1319,7 @@ describe("SQLite recovery manager diagnostics", () => {
       }),
       expect.objectContaining({
         name: generation.generationId + ".sqlite.manifest.json.tmp-12345678-1234-4234-8234-123456789abc",
+        generationId: generation.generationId,
         path: manifestStagingPath,
         kind: "manifest-staging",
         status: "regular-file",
@@ -1326,6 +1328,7 @@ describe("SQLite recovery manager diagnostics", () => {
       }),
       expect.objectContaining({
         name: nonRegularPath.split(/[\\/]/).pop(),
+        generationId: generation.generationId,
         path: nonRegularPath,
         kind: "manifest-staging",
         status: "non-regular",

@@ -255,6 +255,61 @@ export interface SqliteBackupGenerationInspection {
   readonly error: string | null;
 }
 
+export interface SqliteBackupTemporaryFileInspection {
+  readonly name: string;
+  readonly path: string;
+  readonly kind: "database-staging" | "manifest-staging";
+  readonly status: "regular-file" | "non-regular" | "unavailable";
+  readonly sizeBytes: number | null;
+  readonly error: string | null;
+}
+
+export interface SqliteBackupDirectoryInspection {
+  readonly generations: readonly SqliteBackupGenerationInspection[];
+  readonly temporaryFiles: readonly SqliteBackupTemporaryFileInspection[];
+}
+
+const UUID_SUFFIX = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+async function listSqliteBackupTemporaryFilesUnlocked(
+  directoryPath: string,
+  prefix: string
+): Promise<readonly SqliteBackupTemporaryFileInspection[]> {
+  const entries = await readdir(directoryPath, { withFileTypes: true });
+  const databaseStaging = new RegExp("^\\." + prefix + "-\\d{8}T\\d{9}Z-" + UUID_SUFFIX
+    + "\\\.sqlite\\.backup-" + UUID_SUFFIX + "\\.tmp$");
+  const manifestStaging = new RegExp("^" + prefix + "-\\d{8}T\\d{9}Z-" + UUID_SUFFIX
+    + "\\\.sqlite\\.manifest\\.json\\.tmp-" + UUID_SUFFIX + "$");
+  const candidates = entries.flatMap(entry => {
+    if (databaseStaging.test(entry.name)) return [{ name: entry.name, kind: "database-staging" as const }];
+    if (manifestStaging.test(entry.name)) return [{ name: entry.name, kind: "manifest-staging" as const }];
+    return [];
+  });
+  const inspections = await Promise.all(candidates.map(async candidate => {
+    const path = join(directoryPath, candidate.name);
+    try {
+      const info = await lstat(path);
+      return Object.freeze({
+        ...candidate,
+        path,
+        status: info.isFile() ? "regular-file" as const : "non-regular" as const,
+        sizeBytes: info.isFile() ? info.size : null,
+        error: info.isFile() ? null : "Temporary backup entry is not a regular file."
+      });
+    } catch (error) {
+      return Object.freeze({
+        ...candidate,
+        path,
+        status: "unavailable" as const,
+        sizeBytes: null,
+        error: error instanceof Error ? error.message : "Temporary backup entry could not be inspected."
+      });
+    }
+  }));
+  inspections.sort((a, b) => a.name.localeCompare(b.name));
+  return Object.freeze(inspections);
+}
+
 /**
  * Enumerate generation files for a prefix and verify each independently.
  * Invalid or incomplete files are returned as inspection results, not hidden.
@@ -347,10 +402,10 @@ async function listSqliteBackupGenerationsUnlocked(
  * Enumerate and verify generations while holding the same cooperative lock
  * used by creation and retention. Fails fast when another rotation is active.
  */
-export async function listSqliteBackupGenerationsConsistent(
+export async function inspectSqliteBackupDirectoryConsistent(
   directoryPath: string,
   options: Pick<SqliteBackupGenerationOptions, "prefix"> = {}
-): Promise<readonly SqliteBackupGenerationInspection[]> {
+): Promise<SqliteBackupDirectoryInspection> {
   if (typeof directoryPath !== "string" || !directoryPath.trim()) {
     throw new TypeError("directoryPath must be a non-empty path.");
   }
@@ -358,9 +413,17 @@ export async function listSqliteBackupGenerationsConsistent(
   if (!SAFE_PREFIX.test(prefix)) throw new TypeError("prefix must contain 1-64 filesystem-safe characters.");
   await mkdir(directoryPath, { recursive: true });
   const lockPath = join(resolve(directoryPath), "." + prefix + ".rotation.lock");
-  return withSqliteFilesystemLock(lockPath, () =>
-    listSqliteBackupGenerationsUnlocked(directoryPath, { prefix })
-  );
+  return withSqliteFilesystemLock(lockPath, async () => Object.freeze({
+    generations: await listSqliteBackupGenerationsUnlocked(directoryPath, { prefix }),
+    temporaryFiles: await listSqliteBackupTemporaryFilesUnlocked(directoryPath, prefix)
+  }));
+}
+
+export async function listSqliteBackupGenerationsConsistent(
+  directoryPath: string,
+  options: Pick<SqliteBackupGenerationOptions, "prefix"> = {}
+): Promise<readonly SqliteBackupGenerationInspection[]> {
+  return (await inspectSqliteBackupDirectoryConsistent(directoryPath, options)).generations;
 }
 
 /** Point-in-time, unlocked scan. Use the consistent variant for operational decisions. */

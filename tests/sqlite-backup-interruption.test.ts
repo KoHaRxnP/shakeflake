@@ -83,6 +83,7 @@ async function terminateAfterBackupStage(
   }
 }
 
+/** Exercise the real SQLite backup API, then stop at the manifest-staging boundary. */
 async function terminateDuringManifestStage(directory: string, generationId: string): Promise<void> {
   const script = [
     'const { createHash } = require("node:crypto");',

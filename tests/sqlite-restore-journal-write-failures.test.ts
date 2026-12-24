@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createSqliteBackupGeneration,
+  verifySqliteBackup,
   recoverSqliteBackupRestore,
   restoreSqliteBackup
 } from "../packages/audit-store/src/index.js";
@@ -36,6 +37,29 @@ describe("SQLite restore journal publication failures", () => {
 
     return { targetPath, backupPath: generation.destinationPath, manifestPath: generation.manifestPath };
   }
+
+  it("rejects a symlinked backup manifest without reading its referent", async ({ skip }) => {
+    const { backupPath, manifestPath } = await fixture();
+    const referentPath = join(directory!, "manifest-referent.json");
+    const manifestBytes = await fsPromises.readFile(manifestPath);
+    await fsPromises.writeFile(referentPath, manifestBytes);
+    await fsPromises.unlink(manifestPath);
+    try {
+      await fsPromises.symlink(referentPath, manifestPath, "file");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (["EPERM", "EACCES", "ENOTSUP", "EOPNOTSUPP"].includes(String(code))) {
+        skip();
+        return;
+      }
+      throw error;
+    }
+
+    await expect(verifySqliteBackup(backupPath, manifestPath))
+      .rejects.toThrow("SQLite backup manifest must be a regular, non-symlink file.");
+    expect((await fsPromises.lstat(manifestPath)).isSymbolicLink()).toBe(true);
+    expect(await fsPromises.readFile(referentPath)).toEqual(manifestBytes);
+  });
 
   it("rejects a symlinked restore journal without changing its target or referent", async ({ skip }) => {
     const { targetPath } = await fixture();

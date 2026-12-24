@@ -83,6 +83,66 @@ async function terminateAfterBackupStage(
   }
 }
 
+async function terminateDuringManifestStage(directory: string, generationId: string): Promise<void> {
+  const script = [
+    'const { createHash } = require("node:crypto");',
+    'const { DatabaseSync, backup } = require("node:sqlite");',
+    'const { linkSync, unlinkSync, writeFileSync, readFileSync } = require("node:fs");',
+    'const { join } = require("node:path");',
+    '(async () => {',
+    '  const directory = process.argv[1];',
+    '  const generationId = process.argv[2];',
+    '  const source = new DatabaseSync(":memory:");',
+    '  source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES (\\'manifest-stage-crash\\');");',
+    '  const destination = join(directory, generationId + ".sqlite");',
+    '  const databaseStaging = join(directory, "." + generationId + ".sqlite.backup-00000000-0000-4000-8000-000000000003.tmp");',
+    '  await backup(source, databaseStaging);',
+    '  source.close();',
+    '  linkSync(databaseStaging, destination);',
+    '  unlinkSync(databaseStaging);',
+    '  const sha256 = createHash("sha256").update(readFileSync(destination)).digest("hex");',
+    '  const manifest = { format: "shakeflake-sqlite-backup", formatVersion: 1, createdAt: new Date().toISOString(), pagesCopied: 1, sha256 };',
+    '  const manifestStaging = destination + ".manifest.json.tmp-00000000-0000-4000-8000-000000000004";',
+    '  writeFileSync(manifestStaging, JSON.stringify(manifest) + "\\n", { flag: "wx" });',
+    '  process.stdout.write("manifest-stage-reached\\n");',
+    '  setInterval(() => {}, 1000);',
+    '})().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });'
+  ].join("\\n");
+  const child = spawn(process.execPath, ["-e", script, directory, generationId], {
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let output = "";
+      const timeout = setTimeout(() => reject(new Error("child did not reach manifest staging boundary")), 10_000);
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", chunk => {
+        output += chunk;
+        if (output.includes("manifest-stage-reached")) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", chunk => { output += chunk; });
+      child.once("error", error => { clearTimeout(timeout); reject(error); });
+      child.once("exit", code => {
+        if (!output.includes("manifest-stage-reached")) {
+          clearTimeout(timeout);
+          reject(new Error("child exited before manifest staging boundary: " + code + "; " + output));
+        }
+      });
+    });
+    child.kill("SIGKILL");
+    await once(child, "close");
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await once(child, "close");
+    }
+  }
+}
+
 describe("SQLite backup process interruption", () => {
   it("reports a real staging database left by abrupt process termination", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-crash-"));
@@ -117,4 +177,21 @@ describe("SQLite backup process interruption", () => {
     }));
     expect(snapshot.temporaryFiles).toEqual([]);
   });
+  it("reports a manifest staging file left after database publication when the process is killed", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-crash-"));
+    directories.push(directory);
+    const generationId = "test-20261224T123456789Z-00000000-0000-4000-8000-000000000003";
+
+    await terminateDuringManifestStage(directory, generationId);
+
+    const snapshot = await new SqliteRecoveryManager(directory, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      generationId, status: "invalid", manifest: null, error: expect.any(String)
+    }));
+    expect(snapshot.temporaryFiles).toContainEqual(expect.objectContaining({
+      generationId, kind: "manifest-staging", status: "regular-file",
+      publishedEntryRelation: "absent"
+    }));
+  });
+
 });

@@ -155,8 +155,8 @@ describe("SQLite backup generation retention", () => {
     const candidate = {
       name: "older.sqlite",
       path: databasePath,
-      databaseIdentity: { dev: databaseInfo.dev, ino: databaseInfo.ino, mtimeNs: databaseInfo.mtimeNs },
-      manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs }
+      databaseIdentity: { dev: databaseInfo.dev, ino: databaseInfo.ino, mtimeNs: databaseInfo.mtimeNs, ctimeNs: databaseInfo.ctimeNs },
+      manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs, ctimeNs: manifestInfo.ctimeNs }
     };
 
     await writeFile(databasePath, "modified database bytes with same inode");
@@ -188,8 +188,8 @@ describe("SQLite backup generation retention", () => {
       candidates.push({
         name,
         path: databasePath,
-        databaseIdentity: { dev: databaseInfo.dev, ino: databaseInfo.ino, mtimeNs: databaseInfo.mtimeNs },
-        manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs }
+        databaseIdentity: { dev: databaseInfo.dev, ino: databaseInfo.ino, mtimeNs: databaseInfo.mtimeNs, ctimeNs: databaseInfo.ctimeNs },
+        manifestIdentity: { dev: manifestInfo.dev, ino: manifestInfo.ino, mtimeNs: manifestInfo.mtimeNs, ctimeNs: manifestInfo.ctimeNs }
       });
     }
     const failedManifest = candidates[1]!.path + ".manifest.json";

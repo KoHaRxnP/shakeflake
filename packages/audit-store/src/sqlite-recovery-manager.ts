@@ -17,9 +17,10 @@ import {
   type SqliteFilesystemLockInspection
 } from "./filesystem-lock.js";
 import {
+  inspectSqliteBackupDirectoryConsistent,
   listSqliteBackupGenerations,
-  listSqliteBackupGenerationsConsistent,
-  type SqliteBackupGenerationInspection
+  type SqliteBackupGenerationInspection,
+  type SqliteBackupTemporaryFileInspection
 } from "./sqlite-backup-rotation.js";
 
 export interface SqliteRecoveryManagerOptions {
@@ -37,6 +38,8 @@ export interface SqliteRecoverySnapshot {
     readonly crossComponentAtomicity: false;
   }>;
   readonly generations: readonly SqliteBackupGenerationInspection[];
+  /** Read-only inventory of recognized backup staging files; entries are never cleaned up by inspection. */
+  readonly temporaryFiles: readonly SqliteBackupTemporaryFileInspection[];
   readonly restore: SqliteBackupRestoreState | null;
   /** Read-only SQLite integrity inventory for retained rollback databases. */
   readonly rollbackFiles: readonly SqliteRollbackFileInspection[] | null;
@@ -74,8 +77,8 @@ export class SqliteRecoveryManager {
     }
     const rotationLockPath = join(resolve(this.#directoryPath), "." + this.#prefix + ".rotation.lock");
     const targetLockPath = targetPath === undefined ? null : resolve(targetPath) + ".shakeflake-operation.lock";
-    const [generations, restore, rollbackFiles, rotationLock, targetLock] = await Promise.all([
-      listSqliteBackupGenerationsConsistent(this.#directoryPath, { prefix: this.#prefix }),
+    const [backupDirectory, restore, rollbackFiles, rotationLock, targetLock] = await Promise.all([
+      inspectSqliteBackupDirectoryConsistent(this.#directoryPath, { prefix: this.#prefix }),
       targetPath === undefined ? Promise.resolve(null) : inspectSqliteBackupRestoreState(targetPath),
       targetPath === undefined ? Promise.resolve(null) : listSqliteRollbackFiles(targetPath),
       inspectSqliteFilesystemLock(rotationLockPath),
@@ -90,7 +93,8 @@ export class SqliteRecoveryManager {
         generationInventory: "rotation-lock-consistent" as const,
         crossComponentAtomicity: false as const
       }),
-      generations,
+      generations: backupDirectory.generations,
+      temporaryFiles: backupDirectory.temporaryFiles,
       restore,
       rollbackFiles,
       locks: Object.freeze({ rotation: rotationLock, target: targetLock })

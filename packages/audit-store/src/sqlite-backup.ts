@@ -105,6 +105,58 @@ async function hashFile(path: string): Promise<string> {
   }
 }
 
+const MAX_BACKUP_MANIFEST_BYTES = 16 * 1024;
+
+/**
+ * Read the sidecar through one descriptor, rejecting symlinks, oversized
+ * inputs, and ordinary path replacement or mutation during the read.
+ */
+async function readBackupManifest(path: string): Promise<string> {
+  const entryBefore = await lstat(path, { bigint: true });
+  if (!entryBefore.isFile()) throw new Error("SQLite backup manifest must be a regular, non-symlink file.");
+
+  const handle = await open(path, "r");
+  try {
+    const metadata = await handle.stat({ bigint: true });
+    if (!metadata.isFile()
+      || metadata.dev !== entryBefore.dev || metadata.ino !== entryBefore.ino
+      || metadata.size !== entryBefore.size
+      || metadata.mtimeNs !== entryBefore.mtimeNs
+      || metadata.ctimeNs !== entryBefore.ctimeNs) {
+      throw new Error("SQLite backup manifest changed while it was being opened.");
+    }
+    if (metadata.size > BigInt(MAX_BACKUP_MANIFEST_BYTES)) {
+      throw new Error("SQLite backup manifest exceeds the maximum supported size.");
+    }
+
+    const buffer = Buffer.allocUnsafe(MAX_BACKUP_MANIFEST_BYTES + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset > MAX_BACKUP_MANIFEST_BYTES) {
+      throw new Error("SQLite backup manifest exceeds the maximum supported size.");
+    }
+
+    const metadataAfter = await handle.stat({ bigint: true });
+    const entryAfter = await lstat(path, { bigint: true });
+    if (!entryAfter.isFile()
+      || metadataAfter.dev !== metadata.dev || metadataAfter.ino !== metadata.ino
+      || entryAfter.dev !== metadata.dev || entryAfter.ino !== metadata.ino
+      || metadataAfter.size !== metadata.size || metadataAfter.mtimeNs !== metadata.mtimeNs
+      || metadataAfter.ctimeNs !== metadata.ctimeNs
+      || entryAfter.size !== metadata.size || entryAfter.mtimeNs !== metadata.mtimeNs
+      || entryAfter.ctimeNs !== metadata.ctimeNs) {
+      throw new Error("SQLite backup manifest changed while it was being read.");
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, offset));
+  } finally {
+    await handle.close();
+  }
+}
+
 function isManifest(value: unknown): value is SqliteBackupManifest {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
@@ -234,7 +286,7 @@ export async function verifySqliteBackup(
 ): Promise<SqliteBackupManifest> {
   assertPath(destinationPath, "destinationPath");
   assertPath(manifestPath, "manifestPath");
-  const raw = await readFile(manifestPath, "utf8");
+  const raw = await readBackupManifest(manifestPath);
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

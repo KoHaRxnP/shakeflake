@@ -84,6 +84,17 @@ export async function removeObsoleteBackupGenerations(
   for (const generation of obsolete) {
     let databaseRemoved = false;
     try {
+      // Check both halves before deleting either one. In particular, a
+      // manifest already changed since verification must not be discovered
+      // only after its database has been removed.
+      await assertFileIdentityUnchanged(generation.path + ".manifest.json", generation.manifestIdentity);
+    } catch (error) {
+      failures.push(new SqliteBackupGenerationRemovalError(
+        generation.name.slice(0, -".sqlite".length), "manifest", false, error
+      ));
+      continue;
+    }
+    try {
       await assertFileIdentityUnchanged(generation.path, generation.databaseIdentity);
       await unlinkFile(generation.path);
       databaseRemoved = true;

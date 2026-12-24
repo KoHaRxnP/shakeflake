@@ -84,7 +84,7 @@ async function terminateAfterBackupStage(
 }
 
 /** Exercise the real SQLite backup API, then stop at the manifest-staging boundary. */
-async function terminateDuringManifestStage(directory: string, generationId: string): Promise<void> {
+async function terminateDuringManifestStage(directory: string, generationId: string, publishManifest = false): Promise<void> {
   const script = [
     'const { createHash } = require("node:crypto");',
     'const { DatabaseSync, backup } = require("node:sqlite");',
@@ -93,24 +93,26 @@ async function terminateDuringManifestStage(directory: string, generationId: str
     '(async () => {',
     '  const directory = process.argv[1];',
     '  const generationId = process.argv[2];',
+    '  const publishManifest = process.argv[3] === "true";',
     '  const source = new DatabaseSync(":memory:");',
     '  source.exec("CREATE TABLE sample (value TEXT);");',
     '  source.prepare("INSERT INTO sample VALUES (?)").run("manifest-stage-crash");',
     '  const destination = join(directory, generationId + ".sqlite");',
     '  const databaseStaging = join(directory, "." + generationId + ".sqlite.backup-00000000-0000-4000-8000-000000000003.tmp");',
-    '  await backup(source, databaseStaging);',
+    '  const pagesCopied = await backup(source, databaseStaging);',
     '  source.close();',
     '  linkSync(databaseStaging, destination);',
     '  unlinkSync(databaseStaging);',
     '  const sha256 = createHash("sha256").update(readFileSync(destination)).digest("hex");',
-    '  const manifest = { format: "shakeflake-sqlite-backup", formatVersion: 1, createdAt: new Date().toISOString(), pagesCopied: 1, sha256 };',
+    '  const manifest = { format: "shakeflake-sqlite-backup", formatVersion: 1, createdAt: new Date().toISOString(), pagesCopied, sha256 };',
     '  const manifestStaging = destination + ".manifest.json.tmp-00000000-0000-4000-8000-000000000004";',
     '  writeFileSync(manifestStaging, JSON.stringify(manifest) + "\\n", { flag: "wx" });',
+    '  if (publishManifest) linkSync(manifestStaging, destination + ".manifest.json");',
     '  process.stdout.write("manifest-stage-reached\\n");',
     '  setInterval(() => {}, 1000);',
     '})().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });'
   ].join("\n");
-  const child = spawn(process.execPath, ["-e", script, directory, generationId], {
+  const child = spawn(process.execPath, ["-e", script, directory, generationId, String(publishManifest)], {
     stdio: ["ignore", "pipe", "pipe"]
   });
   try {
@@ -193,6 +195,28 @@ describe("SQLite backup process interruption", () => {
     expect(snapshot.temporaryFiles).toContainEqual(expect.objectContaining({
       generationId, kind: "manifest-staging", status: "regular-file",
       publishedEntryRelation: "absent"
+    }));
+  });
+
+  it("recognizes a published manifest whose staging hard link remains after process termination", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-crash-"));
+    directories.push(directory);
+    const generationId = "test-20261224T123456789Z-00000000-0000-4000-8000-000000000004";
+
+    await terminateDuringManifestStage(directory, generationId, true);
+
+    const snapshot = await new SqliteRecoveryManager(directory, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      generationId,
+      status: "verified",
+      manifest: expect.objectContaining({ format: "shakeflake-sqlite-backup" }),
+      error: null
+    }));
+    expect(snapshot.temporaryFiles).toContainEqual(expect.objectContaining({
+      generationId,
+      kind: "manifest-staging",
+      status: "regular-file",
+      publishedEntryRelation: "same-file"
     }));
   });
 

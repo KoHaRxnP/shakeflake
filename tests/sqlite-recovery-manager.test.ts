@@ -1298,6 +1298,16 @@ describe("SQLite recovery manager diagnostics", () => {
     const nonRegularPath = generation.manifestPath + ".tmp-22345678-1234-4234-8234-123456789abc";
     const symlinkReferentPath = join(directory, "staging-symlink-referent.txt");
     const symlinkPath = generation.manifestPath + ".tmp-32345678-1234-4234-8234-123456789abc";
+    const syntheticGenerationId = "managed-20261224T123456789Z-52345678-1234-4234-8234-123456789abc";
+    const absentPublishedStagingPath = join(
+      backupDirectory,
+      "." + syntheticGenerationId + ".sqlite.backup-52345678-1234-4234-8234-123456789abc.tmp"
+    );
+    const nonRegularPublishedPath = join(backupDirectory, syntheticGenerationId + ".sqlite");
+    const nonRegularPublishedStagingPath = nonRegularPublishedPath + ".manifest.json.tmp-52345678-1234-4234-8234-123456789abc";
+    await fs.writeFile(absentPublishedStagingPath, "staging without published destination");
+    await fs.mkdir(nonRegularPublishedPath);
+    await fs.writeFile(nonRegularPublishedStagingPath, "staging beside non-regular destination");
     const databaseHardLinkPath = join(
       backupDirectory,
       "." + generation.generationId + ".sqlite.backup-42345678-1234-4234-8234-123456789abc.tmp"
@@ -1317,7 +1327,7 @@ describe("SQLite recovery manager diagnostics", () => {
 
     const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "managed" });
     const snapshot = await manager.inspect();
-    expect(snapshot.temporaryFiles).toHaveLength(6);
+    expect(snapshot.temporaryFiles).toHaveLength(8);
     expect(snapshot.temporaryFiles).toEqual(expect.arrayContaining([
       expect.objectContaining({
         name: "." + generation.generationId + ".sqlite.backup-12345678-1234-4234-8234-123456789abc.tmp",
@@ -1337,6 +1347,24 @@ describe("SQLite recovery manager diagnostics", () => {
         status: "regular-file",
         publishedEntryRelation: "different-file",
         sizeBytes: beforeManifest.byteLength,
+        error: null
+      }),
+      expect.objectContaining({
+        name: absentPublishedStagingPath.split(/[\\/]/).pop(),
+        generationId: syntheticGenerationId,
+        path: absentPublishedStagingPath,
+        kind: "database-staging",
+        status: "regular-file",
+        publishedEntryRelation: "absent",
+        error: null
+      }),
+      expect.objectContaining({
+        name: nonRegularPublishedStagingPath.split(/[\\/]/).pop(),
+        generationId: syntheticGenerationId,
+        path: nonRegularPublishedStagingPath,
+        kind: "manifest-staging",
+        status: "regular-file",
+        publishedEntryRelation: "non-regular",
         error: null
       }),
       expect.objectContaining({

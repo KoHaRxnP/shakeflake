@@ -82,7 +82,8 @@ describe("SQLite backup path validation", () => {
     await backupSqliteDatabase(source, backupPath);
     await link(backupPath, hardLinkedManifest);
 
-    await expect(verifySqliteBackup(backupPath, hardLinkedManifest))\n      .rejects.toThrow("backup database and backup manifest must refer to distinct files.");
+    await expect(verifySqliteBackup(backupPath, hardLinkedManifest))
+      .rejects.toThrow("backup database and backup manifest must refer to distinct files.");
   });
 
   it("rejects a restore target hard-linked to the backup without changing either path", async () => {

@@ -773,8 +773,8 @@ async function restoreSqliteBackupUnlocked(
   assertPath(manifestPath, "manifestPath");
   const source = resolve(backupPath);
   const target = resolve(targetPath);
-  const manifest = resolve(manifestPath);
-  if (source === target || manifest === target || source === manifest) {
+  const manifestPathResolved = resolve(manifestPath);
+  if (source === target || manifestPathResolved === target || source === manifestPathResolved) {
     throw new TypeError("The backup, manifest, and restore target must be distinct paths.");
   }
 

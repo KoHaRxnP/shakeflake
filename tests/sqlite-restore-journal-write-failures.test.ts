@@ -969,4 +969,68 @@ describe("SQLite restore journal publication failures", () => {
     expect(result.rollbackPath).toMatch(/\.rollback-[0-9a-f-]{36}\.sqlite$/);
     await expect(fsPromises.access(result.rollbackPath!)).resolves.toBeUndefined();
   });
+
+  it("treats restore as committed when orphan-journal cleanup sync fails", async () => {
+    const { targetPath, backupPath, manifestPath } = await fixture();
+    const journalPath = targetPath + ".restore-journal.json";
+    const temporaryPrefix = journalPath + ".tmp-";
+    const directoryPath = directory!;
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    const originalOpen = fsPromises.open.bind(fsPromises);
+    let temporaryUnlinkFailed = false;
+    let cleanupSyncFailed = false;
+
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (!temporaryUnlinkFailed && String(path).startsWith(temporaryPrefix)) {
+        temporaryUnlinkFailed = true;
+        throw Object.assign(new Error("injected journal temporary unlink failure"), { code: "EIO" });
+      }
+      return originalUnlink(path);
+    });
+    vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      if (args[0] !== directoryPath) return handle;
+      return new Proxy(handle, {
+        get(target, property) {
+          if (property === "sync") {
+            return async () => {
+              const journalExists = await fsPromises.access(journalPath).then(() => true, () => false);
+              const temporaryExists = (await fsPromises.readdir(directoryPath)).some(name => name.startsWith("target.sqlite.restore-journal.json.tmp-"));
+              if (!cleanupSyncFailed && temporaryUnlinkFailed && !journalExists && !temporaryExists) {
+                cleanupSyncFailed = true;
+                throw Object.assign(new Error("injected orphan cleanup directory sync failure"), { code: "EIO" });
+              }
+              return target.sync();
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+      });
+    });
+
+    await expect(restoreSqliteBackup(backupPath, targetPath, manifestPath))
+      .rejects.toThrow("injected orphan cleanup directory sync failure");
+    expect(temporaryUnlinkFailed).toBe(true);
+    expect(cleanupSyncFailed).toBe(true);
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+
+    const installed = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(installed.prepare("SELECT value FROM sample").get()).toEqual({ value: "replacement" });
+    } finally { installed.close(); }
+
+    vi.mocked(fsPromises.unlink).mockRestore();
+    vi.mocked(fsPromises.open).mockRestore();
+    await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({
+      status: "nothing-to-recover",
+      rollbackPath: null,
+      reason: null
+    });
+    const rollbackNames = (await fsPromises.readdir(directoryPath)).filter(name =>
+      name.startsWith("target.sqlite.rollback-") && name.endsWith(".sqlite"));
+    expect(rollbackNames).toHaveLength(1);
+    await expect(fsPromises.access(join(directoryPath, rollbackNames[0]!))).resolves.toBeUndefined();
+    expect((await fsPromises.readdir(directoryPath)).some(name => name.startsWith("target.sqlite.restore-journal.json.tmp-"))).toBe(false);
+  });
 });

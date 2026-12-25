@@ -286,6 +286,9 @@ export async function verifySqliteBackup(
 ): Promise<SqliteBackupManifest> {
   assertPath(destinationPath, "destinationPath");
   assertPath(manifestPath, "manifestPath");
+  if (resolve(destinationPath) === resolve(manifestPath)) {
+    throw new TypeError("The backup database and manifest must be distinct paths.");
+  }
   const raw = await readBackupManifest(manifestPath);
   let parsed: unknown;
   try {
@@ -770,7 +773,8 @@ async function restoreSqliteBackupUnlocked(
   assertPath(manifestPath, "manifestPath");
   const source = resolve(backupPath);
   const target = resolve(targetPath);
-  if (source === target || resolve(manifestPath) === target) {
+  const manifest = resolve(manifestPath);
+  if (source === target || manifest === target || source === manifest) {
     throw new TypeError("The backup, manifest, and restore target must be distinct paths.");
   }
 

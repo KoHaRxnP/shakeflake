@@ -66,6 +66,22 @@ async function syncDirectory(path: string): Promise<DirectorySyncStatus> {
   }
 }
 
+async function assertDistinctFileEntries(
+  firstPath: string,
+  firstLabel: string,
+  secondPath: string,
+  secondLabel: string
+): Promise<void> {
+  const [first, second] = await Promise.all([
+    lstat(firstPath, { bigint: true }),
+    lstat(secondPath, { bigint: true })
+  ]);
+  if (first.isFile() && second.isFile()
+    && first.dev === second.dev && first.ino === second.ino) {
+    throw new TypeError(firstLabel + " and " + secondLabel + " must refer to distinct files.");
+  }
+}
+
 async function hashFile(path: string): Promise<string> {
   // Hash the opened file descriptor rather than reopening the pathname through
   // createReadStream(path). Compare the opened inode with the current directory
@@ -289,6 +305,10 @@ export async function verifySqliteBackup(
   if (resolve(destinationPath) === resolve(manifestPath)) {
     throw new TypeError("The backup database and manifest must be distinct paths.");
   }
+  await assertDistinctFileEntries(
+    destinationPath, "The backup database",
+    manifestPath, "The backup manifest"
+  );
   const raw = await readBackupManifest(manifestPath);
   let parsed: unknown;
   try {
@@ -814,6 +834,10 @@ async function restoreSqliteBackupUnlocked(
     }
     await assertSqliteIntegrityStable(stagedPath, manifest.sha256);
     hadPreviousTarget = await assertRegularFileOrAbsent(target, "Restore target");
+    if (hadPreviousTarget) {
+      await assertDistinctFileEntries(source, "The backup database", target, "The restore target");
+      await assertDistinctFileEntries(manifestPathResolved, "The backup manifest", target, "The restore target");
+    }
     await assertPathAbsent(rollbackPath, "Rollback destination");
     const journal: SqliteRestoreJournal = Object.freeze({
       format: "shakeflake-sqlite-restore-journal",

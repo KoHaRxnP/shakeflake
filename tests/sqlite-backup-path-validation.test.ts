@@ -4,7 +4,7 @@ import { link, mkdir, readFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, inspectSqliteBackupRestoreState, recoverSqliteBackupRestore, restoreSqliteBackup, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, inspectSqliteBackupRestoreState, recoverSqliteBackupRestore, restoreSqliteBackup, rollbackSqliteBackup, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 const directories: string[] = [];
@@ -91,13 +91,20 @@ describe("SQLite backup path validation", () => {
     const backupPath = join(directory, "backup.sqlite");
     const aliasedTargetPath = join(aliasDirectory, "target.sqlite");
     const physicalTargetPath = join(physicalDirectory, "target.sqlite");
+    const previousTarget = new DatabaseSync(physicalTargetPath);
+    databases.push(previousTarget);
+    previousTarget.exec("CREATE TABLE previous (value TEXT); INSERT INTO previous VALUES ('before');");
+    previousTarget.close();
     await backupSqliteDatabase(source, backupPath);
 
     const result = await restoreSqliteBackup(backupPath, aliasedTargetPath);
 
     expect(result.restoredPath).toBe(physicalTargetPath);
     expect(await readFile(physicalTargetPath)).toBeTruthy();
-    expect(result.rollbackPath).toBeNull();
+    expect(result.rollbackPath).not.toBeNull();
+    const rollbackResult = await rollbackSqliteBackup(aliasedTargetPath, result.rollbackPath!);
+    expect(rollbackResult.restoredPath).toBe(physicalTargetPath);
+    expect(rollbackResult.rollbackPath).not.toBeNull();
     await expect(inspectSqliteBackupRestoreState(aliasedTargetPath)).resolves.toMatchObject({
       status: "none",
       targetPath: physicalTargetPath,

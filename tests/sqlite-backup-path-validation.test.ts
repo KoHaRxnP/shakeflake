@@ -189,6 +189,39 @@ describe("SQLite backup path validation", () => {
     }
   });
 
+  it("treats dangling WAL and SHM symlinks as existing sidecars", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-dangling-sidecars-"));
+    directories.push(directory);
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('replacement');");
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    databases.push(target);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+    await backupSqliteDatabase(source, backupPath);
+    const originalBytes = await readFile(targetPath);
+
+    for (const suffix of ["-wal", "-shm"]) {
+      const sidecarPath = targetPath + suffix;
+      try {
+        await symlink(join(directory, "missing-" + suffix.slice(1)), sidecarPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EPERM"
+          || (error as NodeJS.ErrnoException).code === "ENOTSUP") return;
+        throw error;
+      }
+
+      await expect(restoreSqliteBackup(backupPath, targetPath))
+        .rejects.toThrow("Restore target has SQLite sidecar files");
+      expect(await readFile(targetPath)).toEqual(originalBytes);
+      await expect(inspectSqliteBackupRestoreState(targetPath)).resolves.toMatchObject({ status: "none" });
+      await unlink(sidecarPath);
+    }
+  });
+
   it("rejects a restore target hard-linked to the backup without changing either path", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-hardlink-source-"));
     directories.push(directory);

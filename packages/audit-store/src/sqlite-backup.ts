@@ -296,10 +296,8 @@ export async function verifySqliteBackup(
   if (!isManifest(parsed)) {
     throw new Error("SQLite backup manifest has an invalid format.");
   }
-  const actualDigest = await hashFile(destinationPath);
-  if (actualDigest !== parsed.sha256) {
-    throw new Error("SQLite backup SHA-256 digest does not match its manifest.");
-  }
+  // The stable integrity check hashes before and after quick_check; its first
+  // digest is compared with the manifest, avoiding a redundant full-file read.
   await assertSqliteIntegrityStable(destinationPath, parsed.sha256);
   return Object.freeze({ ...parsed });
 }

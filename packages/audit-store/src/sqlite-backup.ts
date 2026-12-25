@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { access, copyFile, lstat, link, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, lstat, link, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
-import { realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 

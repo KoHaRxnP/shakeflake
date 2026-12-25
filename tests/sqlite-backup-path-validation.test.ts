@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
-import { link, readFile, symlink } from "node:fs/promises";
+import { link, mkdir, readFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -76,7 +76,6 @@ describe("SQLite backup path validation", () => {
     directories.push(directory);
     const physicalDirectory = join(directory, "physical");
     const aliasDirectory = join(directory, "alias");
-    const { mkdir } = await import("node:fs/promises");
     await mkdir(physicalDirectory);
     try {
       await symlink(physicalDirectory, aliasDirectory, process.platform === "win32" ? "junction" : "dir");

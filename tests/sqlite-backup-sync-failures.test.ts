@@ -50,6 +50,55 @@ describe("SQLite backup directory-sync failures", () => {
     });
   }
 
+  function failFileSyncOnCall(failureCall: number): void {
+    const originalOpen = fsPromises.open;
+    let fileSyncCalls = 0;
+    vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      if (args[1] === "r+") {
+        fileSyncCalls++;
+        if (fileSyncCalls === failureCall) {
+          vi.spyOn(handle, "sync").mockRejectedValue(
+            Object.assign(new Error("injected file sync failure"), { code: "EIO" })
+          );
+        }
+      }
+      return handle;
+    });
+  }
+
+  it("cleans database staging when syncing the completed database fails before publication", async () => {
+    const { databasePath, manifestPath } = await setup();
+    failFileSyncOnCall(1);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toThrow("injected file sync failure");
+
+    await expect(fsPromises.access(databasePath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fsPromises.access(manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
+    const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toHaveLength(0);
+    expect(snapshot.temporaryFiles).toHaveLength(0);
+  });
+
+  it("preserves only the unmanifested database when syncing its manifest fails", async () => {
+    const { databasePath, manifestPath } = await setup();
+    failFileSyncOnCall(2);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toThrow("injected file sync failure");
+
+    await expect(fsPromises.readFile(databasePath)).resolves.toBeInstanceOf(Buffer);
+    await expect(fsPromises.access(manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
+    const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      destinationPath: databasePath,
+      status: "invalid",
+      manifest: null
+    }));
+    expect(snapshot.temporaryFiles).toHaveLength(0);
+  });
+
   it("preserves the published database as an unmanifested candidate when database directory sync fails", async () => {
     const { databasePath, manifestPath } = await setup();
     failDirectorySyncOnCall(1);

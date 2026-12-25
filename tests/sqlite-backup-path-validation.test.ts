@@ -71,6 +71,36 @@ describe("SQLite backup path validation", () => {
       .rejects.toThrow("SQLite backup manifest must be a regular, non-symlink file.");
   });
 
+  it("pins restore targets to the resolved physical parent directory", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-parent-link-"));
+    directories.push(directory);
+    const physicalDirectory = join(directory, "physical");
+    const aliasDirectory = join(directory, "alias");
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(physicalDirectory);
+    try {
+      await symlink(physicalDirectory, aliasDirectory, process.platform === "win32" ? "junction" : "dir");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EPERM"
+        || (error as NodeJS.ErrnoException).code === "ENOTSUP") return;
+      throw error;
+    }
+
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('source');");
+    const backupPath = join(directory, "backup.sqlite");
+    const aliasedTargetPath = join(aliasDirectory, "target.sqlite");
+    const physicalTargetPath = join(physicalDirectory, "target.sqlite");
+    await backupSqliteDatabase(source, backupPath);
+
+    const result = await restoreSqliteBackup(backupPath, aliasedTargetPath);
+
+    expect(result.restoredPath).toBe(physicalTargetPath);
+    expect(await readFile(physicalTargetPath)).toBeTruthy();
+    expect(result.rollbackPath).toBeNull();
+  });
+
   it("does not accept a hard-linked database as its manifest", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-hardlinks-"));
     directories.push(directory);

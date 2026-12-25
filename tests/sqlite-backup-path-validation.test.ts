@@ -4,7 +4,7 @@ import { link, mkdir, readFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, recoverSqliteBackupRestore, restoreSqliteBackup, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, inspectSqliteBackupRestoreState, recoverSqliteBackupRestore, restoreSqliteBackup, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 const directories: string[] = [];
@@ -98,6 +98,11 @@ describe("SQLite backup path validation", () => {
     expect(result.restoredPath).toBe(physicalTargetPath);
     expect(await readFile(physicalTargetPath)).toBeTruthy();
     expect(result.rollbackPath).toBeNull();
+    await expect(inspectSqliteBackupRestoreState(aliasedTargetPath)).resolves.toMatchObject({
+      status: "none",
+      targetPath: physicalTargetPath,
+      journalPath: physicalTargetPath + ".restore-journal.json"
+    });
     await expect(recoverSqliteBackupRestore(aliasedTargetPath)).resolves.toMatchObject({
       status: "nothing-to-recover",
       targetPath: physicalTargetPath

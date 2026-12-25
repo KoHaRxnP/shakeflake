@@ -540,6 +540,8 @@ async function recoverSqliteBackupRestoreUnlocked(
   targetPath: string
 ): Promise<SqliteBackupRestoreRecoveryResult> {
   assertPath(targetPath, "targetPath");
+  // The public entry point resolves this path before acquiring the target lock.
+  // Do not resolve again here: lock and mutations must share one pinned path.
   const target = await resolveEntryPath(targetPath);
   const journalPath = target + ".restore-journal.json";
   if (!await exists(journalPath)) {
@@ -802,11 +804,11 @@ async function restoreSqliteBackupUnlocked(
   // start. Later retargeting of an input parent symlink cannot redirect the
   // path-based restore into a different directory. This is not protection
   // against renaming/replacing the resolved directories themselves.
-  const [source, target, manifestPathResolved] = await Promise.all([
-    resolveEntryPath(backupPath),
-    resolveEntryPath(targetPath),
-    resolveEntryPath(manifestPath)
-  ]);
+  // Public entry points resolve these paths before acquiring the target
+  // lock. Preserve those exact paths so lock and mutations use one namespace.
+  const source = resolve(backupPath);
+  const target = resolve(targetPath);
+  const manifestPathResolved = resolve(manifestPath);
   if (source === target || manifestPathResolved === target || source === manifestPathResolved) {
     throw new TypeError("The backup, manifest, and restore target must be distinct paths.");
   }
@@ -914,28 +916,31 @@ async function restoreSqliteBackupUnlocked(
  * The rollback file is retained; the current target is preserved as a new
  * rollback file by the ordinary restore journal protocol.
  */
-export async function rollbackSqliteBackup(
+export function rollbackSqliteBackup(
   targetPath: string,
   rollbackPath: string
 ): Promise<SqliteBackupRestoreResult> {
   assertPath(targetPath, "targetPath");
   assertPath(rollbackPath, "rollbackPath");
-  const [target, source] = await Promise.all([
-    resolveEntryPath(targetPath),
-    resolveEntryPath(rollbackPath)
-  ]);
-  if (target === source || dirname(target) !== dirname(source)) {
-    throw new TypeError("Rollback source must be a distinct rollback file beside the target.");
-  }
-  const expectedPrefix = basename(target) + ".rollback-";
-  const name = basename(source);
-  if (!name.startsWith(expectedPrefix)
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.sqlite$/i
-      .test(name.slice(expectedPrefix.length))) {
+  // Preserve synchronous rejection for malformed rollback filenames.
+  const lexicalTarget = resolve(targetPath);
+  const lexicalSource = resolve(rollbackPath);
+  const expectedPrefix = basename(lexicalTarget) + ".rollback-";
+  const lexicalName = basename(lexicalSource);
+  if (!lexicalName.startsWith(expectedPrefix)
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.sqlite$/i
+      .test(lexicalName.slice(expectedPrefix.length))) {
     throw new TypeError("rollbackPath must identify an exact rollback file generated for this target.");
   }
 
-  return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", async () => {
+  return Promise.all([
+    resolveEntryPath(targetPath),
+    resolveEntryPath(rollbackPath)
+  ]).then(([target, source]) => {
+    if (target === source || dirname(target) !== dirname(source)) {
+      throw new TypeError("Rollback source must be a distinct rollback file beside the target.");
+    }
+    return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", async () => {
     const sourceStat = await lstat(source);
     if (!sourceStat.isFile()) {
       throw new Error("Rollback source must be a regular file; symbolic links and other filesystem objects are not accepted.");
@@ -957,6 +962,7 @@ export async function rollbackSqliteBackup(
     } finally {
       try { await unlink(manifestPath); } catch { /* best-effort temporary manifest cleanup */ }
     }
+    });
   });
 }
 

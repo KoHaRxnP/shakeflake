@@ -256,4 +256,43 @@ describe("SQLite backup directory-sync failures", () => {
     await expect(fsPromises.access(journalPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+
+  it("preserves a pre-existing database destination and cleans staging on collision", async () => {
+    const { databasePath, manifestPath } = await setup();
+    const original = Buffer.from("operator-owned destination");
+    await fsPromises.writeFile(databasePath, original);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toMatchObject({ code: "EEXIST" });
+
+    await expect(fsPromises.readFile(databasePath)).resolves.toEqual(original);
+    await expect(fsPromises.access(manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
+    const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      destinationPath: databasePath,
+      status: "invalid",
+      manifest: null
+    }));
+    expect(snapshot.temporaryFiles).toHaveLength(0);
+  });
+
+  it("preserves a pre-existing manifest and leaves the newly published database unmanifested", async () => {
+    const { databasePath, manifestPath } = await setup();
+    const originalManifest = Buffer.from("operator-owned manifest");
+    await fsPromises.writeFile(manifestPath, originalManifest);
+
+    await expect(backupSqliteDatabase(source!, databasePath, manifestPath))
+      .rejects.toMatchObject({ code: "EEXIST" });
+
+    await expect(fsPromises.readFile(manifestPath)).resolves.toEqual(originalManifest);
+    await expect(fsPromises.readFile(databasePath)).resolves.toBeInstanceOf(Buffer);
+    const snapshot = await new SqliteRecoveryManager(directory!, { prefix: "test" }).inspect();
+    expect(snapshot.generations).toContainEqual(expect.objectContaining({
+      destinationPath: databasePath,
+      status: "invalid",
+      manifest: null
+    }));
+    expect(snapshot.temporaryFiles).toHaveLength(0);
+  });
+
 });

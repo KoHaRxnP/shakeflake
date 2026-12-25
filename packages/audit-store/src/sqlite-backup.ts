@@ -905,6 +905,11 @@ async function restoreSqliteBackupUnlocked(
     await unlink(journalPath);
     await syncDirectory(targetDirectory);
     journalWritten = false;
+    // A create-only journal publication can leave its temporary hard link
+    // behind if unlinking that name failed after the journal link succeeded.
+    // Once the journal commit is durable, reconcile only recognized UUID-scoped
+    // temporary entries while still holding this target's operation lock.
+    await cleanupOrphanedRestoreTemporaryFiles(target);
     return Object.freeze({
       restoredPath: target,
       rollbackPath: previousMoved ? rollbackPath : null,

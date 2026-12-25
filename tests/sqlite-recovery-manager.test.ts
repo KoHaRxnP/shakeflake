@@ -1620,4 +1620,91 @@ describe("SQLite recovery manager diagnostics", () => {
     await expect(manager.recover(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });
   });
 
+
+  it("assesses a prepared restore as recoverable only when the original target is a valid SQLite database", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+    await fs.writeFile(stagedPath, "staged replacement");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "a".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "prepared",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    const snapshot = await manager.inspect(targetPath);
+    expect(snapshot.restore).toMatchObject({
+      status: "valid",
+      phase: "prepared",
+      stagedExists: true,
+      rollbackExists: false,
+      recoveryAssessment: "recoverable"
+    });
+    expect(snapshot.restore?.recoveryAssessmentReason).toMatch(/existing target is a valid SQLite database/i);
+    expect(await fs.readFile(journalPath, "utf8")).toContain("shakeflake-sqlite-restore-journal");
+    expect(await fs.readFile(stagedPath, "utf8")).toBe("staged replacement");
+  });
+
+  it("assesses a corrupt rollback candidate as requiring manual intervention without mutating it", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(stagedPath, "staged replacement");
+    await fs.writeFile(rollbackPath, "not a SQLite database");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "a".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    const snapshot = await manager.inspect(targetPath);
+    expect(snapshot.restore).toMatchObject({
+      status: "valid",
+      phase: "previous-moved",
+      stagedExists: true,
+      rollbackExists: true,
+      recoveryAssessment: "manual-intervention"
+    });
+    expect(snapshot.restore?.recoveryAssessmentReason).toMatch(/failed SQLite integrity validation/i);
+    expect(await fs.readFile(rollbackPath, "utf8")).toBe("not a SQLite database");
+    expect(await fs.readFile(journalPath, "utf8")).toContain("shakeflake-sqlite-restore-journal");
+  });
+
 });

@@ -242,6 +242,42 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(snapshot.rollbackFiles?.some(file => file.path === rollbackResult.rollbackPath && file.status === "valid")).toBe(true);
   });
 
+  it("revalidates a rollback candidate that changes after inspection before mutating the target", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const backupDirectory = join(directory, "backups");
+    const fs = await import("node:fs/promises");
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('replacement');");
+    const generation = await createSqliteBackupGeneration(source, backupDirectory, { prefix: "test" });
+    const targetPath = join(directory, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+
+    const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "test" });
+    const restored = await manager.restoreGeneration(generation.generationId, targetPath);
+    const rollbackPath = restored.rollbackPath!;
+    const inspected = await manager.inspect(targetPath);
+    expect(inspected.rollbackFiles?.find(file => file.path === rollbackPath)).toMatchObject({
+      status: "valid",
+      sha256: expect.stringMatching(/^[a-f0-9]{64}$/)
+    });
+
+    const targetBefore = await fs.readFile(targetPath);
+    await fs.writeFile(rollbackPath, "replaced after inspection");
+    await expect(manager.rollback(targetPath, rollbackPath)).rejects.toThrow();
+    expect(await fs.readFile(targetPath)).toEqual(targetBefore);
+    expect(await fs.readFile(rollbackPath, "utf8")).toBe("replaced after inspection");
+    await expect(fs.access(targetPath + ".restore-journal.json")).rejects.toMatchObject({ code: "ENOENT" });
+
+    const after = await manager.inspect(targetPath);
+    expect(after.rollbackFiles?.find(file => file.path === rollbackPath)).toMatchObject({
+      status: "invalid",
+      sha256: null
+    });
+    source.close();
+  });
+
   it("cleans an interrupted rollback manifest only after confirming no restore journal exists", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const targetPath = join(directory, "target.sqlite");

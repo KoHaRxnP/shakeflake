@@ -436,6 +436,18 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
+async function assertNoSqliteSidecars(targetPath: string): Promise<void> {
+  for (const sidecar of [targetPath + "-journal", targetPath + "-wal", targetPath + "-shm"]) {
+    try {
+      await lstat(sidecar);
+      throw new Error("Restore target has SQLite sidecar files; close all connections and resolve them before restoring.");
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Restore target")) throw error;
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+}
+
 const MAX_RESTORE_JOURNAL_BYTES = 64 * 1024;
 
 /** Read a journal through one file handle with a strict byte ceiling. */
@@ -567,6 +579,17 @@ async function recoverSqliteBackupRestoreUnlocked(
   }
   if (!isRestoreJournal(parsed, target)) {
     return Object.freeze({ status: "manual-intervention", targetPath: target, rollbackPath: null, reason: "Restore journal has an invalid format or target binding." });
+  }
+
+  try {
+    await assertNoSqliteSidecars(target);
+  } catch (error) {
+    return Object.freeze({
+      status: "manual-intervention",
+      targetPath: target,
+      rollbackPath: parsed.hadPreviousTarget ? parsed.rollbackPath : null,
+      reason: error instanceof Error ? error.message : "SQLite sidecar files prevent restore recovery."
+    });
   }
 
   const journal = parsed;
@@ -942,17 +965,7 @@ async function restoreSqliteBackupUnlocked(
   let stagedCreated = false;
 
   try {
-    // lstat observes dangling symlinks and other directory entries too;
-    // access() would follow a dangling sidecar symlink and mistake it for absence.
-    for (const sidecar of [target + "-journal", target + "-wal", target + "-shm"]) {
-      try {
-        await lstat(sidecar);
-        throw new Error("Restore target has SQLite sidecar files; close all connections and resolve them before restoring.");
-      } catch (error) {
-        if (error instanceof Error && error.message.startsWith("Restore target")) throw error;
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-    }
+    await assertNoSqliteSidecars(target);
 
     // UUID names are collision-resistant, but still use exclusive creation
     // so a pre-existing occupant is never overwritten.

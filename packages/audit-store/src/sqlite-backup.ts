@@ -620,6 +620,18 @@ async function recoverSqliteBackupRestoreUnlocked(
   }
 
   if (journal.hadPreviousTarget && rollbackExists) {
+    // Reject symlinks and non-regular entries explicitly before hashing. The
+    // hash helper also fails closed, but this preserves a useful diagnostic.
+    try {
+      await assertRegularFileOrAbsent(journal.rollbackPath, "Rollback candidate");
+    } catch (error) {
+      return Object.freeze({
+        status: "manual-intervention",
+        targetPath: target,
+        rollbackPath: journal.rollbackPath,
+        reason: error instanceof Error ? error.message : "Rollback candidate is not a regular file."
+      });
+    }
     // Never replace the target with an untrusted path occupant (for example,
     // a directory or truncated file) merely because the rollback name exists.
     // Validate before deleting or renaming anything so failure is non-mutating.

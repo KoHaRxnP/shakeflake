@@ -800,12 +800,9 @@ async function restoreSqliteBackupUnlocked(
   assertPath(backupPath, "backupPath");
   assertPath(targetPath, "targetPath");
   assertPath(manifestPath, "manifestPath");
-  // Pin every entry to the physical parent directories observed at operation
-  // start. Later retargeting of an input parent symlink cannot redirect the
-  // path-based restore into a different directory. This is not protection
-  // against renaming/replacing the resolved directories themselves.
-  // Public entry points resolve these paths before acquiring the target
-  // lock. Preserve those exact paths so lock and mutations use one namespace.
+  // Public entry points resolve these entries through their physical parent
+  // directories before acquiring the target lock. Keep these exact paths:
+  // resolving again here could redirect work after the lock was acquired.
   const source = resolve(backupPath);
   const target = resolve(targetPath);
   const manifestPathResolved = resolve(manifestPath);

@@ -10,6 +10,8 @@ import {
   SqliteBackupGenerationRetentionError,
   listSqliteBackupGenerations,
   listSqliteBackupGenerationsConsistent,
+  restoreSqliteBackup,
+  rollbackSqliteBackup,
   withSqliteFilesystemLock
 } from "../packages/audit-store/src/index.js";
 
@@ -445,6 +447,40 @@ describe("SQLite backup generation retention", () => {
     const remaining = await listSqliteBackupGenerations(directory!, { prefix: "test" });
     expect(remaining.filter(item => item.status === "verified").map(item => item.generationId))
       .toEqual([current.generationId]);
+  });
+
+
+  it("preserves a retained rollback database when generation retention prunes older backups", async () => {
+    await setup();
+    const generation = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const targetPath = join(directory!, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('before-restore');");
+    target.close();
+
+    const restored = await restoreSqliteBackup(generation.destinationPath, targetPath, generation.manifestPath);
+    const rollbackPath = restored.rollbackPath!;
+    expect(rollbackPath).toMatch(/target\.sqlite\.rollback-[0-9a-f-]{36}\.sqlite$/);
+    await expect(readFile(rollbackPath)).resolves.toBeInstanceOf(Buffer);
+
+    const nextGeneration = await createSqliteBackupGeneration(database!, directory!, {
+      prefix: "test",
+      retain: 1
+    });
+    expect(nextGeneration.removedGenerations).toContain(generation.generationId + ".sqlite");
+    await expect(readFile(rollbackPath)).resolves.toBeInstanceOf(Buffer);
+
+    await expect(rollbackSqliteBackup(targetPath, rollbackPath)).resolves.toMatchObject({
+      restoredPath: targetPath,
+      integrity: "ok"
+    });
+    const rolledBack = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(rolledBack.prepare("SELECT value FROM sample").get()).toEqual({ value: "before-restore" });
+    } finally {
+      rolledBack.close();
+    }
+    await expect(readFile(rollbackPath)).resolves.toBeInstanceOf(Buffer);
   });
 
 });

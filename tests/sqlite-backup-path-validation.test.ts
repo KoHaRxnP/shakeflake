@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
-import { link, symlink } from "node:fs/promises";
+import { link, readFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -82,7 +82,46 @@ describe("SQLite backup path validation", () => {
     await backupSqliteDatabase(source, backupPath);
     await link(backupPath, hardLinkedManifest);
 
-    await expect(verifySqliteBackup(backupPath, hardLinkedManifest)).rejects.toThrow();
+    await expect(verifySqliteBackup(backupPath, hardLinkedManifest))\n      .rejects.toThrow("The backup database and The backup manifest must refer to distinct files.");
+  });
+
+  it("rejects a restore target hard-linked to the backup without changing either path", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-hardlink-source-"));
+    directories.push(directory);
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('source');");
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    await backupSqliteDatabase(source, backupPath);
+    await link(backupPath, targetPath);
+    const sourceBytes = await readFile(backupPath);
+
+    await expect(restoreSqliteBackup(backupPath, targetPath))
+      .rejects.toThrow("The backup database and The restore target must refer to distinct files.");
+
+    expect(await readFile(backupPath)).toEqual(sourceBytes);
+    expect(await readFile(targetPath)).toEqual(sourceBytes);
+  });
+
+  it("rejects a restore target hard-linked to the backup manifest", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-hardlink-manifest-"));
+    directories.push(directory);
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('source');");
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const manifestPath = backupPath + ".manifest.json";
+    await backupSqliteDatabase(source, backupPath);
+    await link(manifestPath, targetPath);
+    const manifestBytes = await readFile(manifestPath);
+
+    await expect(restoreSqliteBackup(backupPath, targetPath))
+      .rejects.toThrow("The backup manifest and The restore target must refer to distinct files.");
+
+    expect(await readFile(manifestPath)).toEqual(manifestBytes);
+    expect(await readFile(targetPath)).toEqual(manifestBytes);
   });
 
 });

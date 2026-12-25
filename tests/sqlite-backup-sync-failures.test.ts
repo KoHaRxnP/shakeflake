@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   SqliteRecoveryManager,
-  backupSqliteDatabase
+  backupSqliteDatabase,
+  recoverSqliteBackupRestore
 } from "../packages/audit-store/src/index.js";
 
 describe("SQLite backup directory-sync failures", () => {
@@ -181,4 +182,44 @@ describe("SQLite backup directory-sync failures", () => {
       destinationPath: databasePath, status: "verified", error: null
     }));
   });
+
+  it("does not report a corrupt retained rollback as an available rollback after completion", async () => {
+    const { databasePath, manifestPath } = await setup();
+    const targetPath = join(directory!, "target.sqlite");
+    const token = "12345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory!, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+
+    await backupSqliteDatabase(source!, databasePath, manifestPath);
+    await fsPromises.copyFile(databasePath, targetPath);
+    await fsPromises.writeFile(rollbackPath, "corrupt rollback candidate");
+    const manifest = JSON.parse(await fsPromises.readFile(manifestPath, "utf8"));
+    await fsPromises.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "installed",
+      manifest
+    }));
+
+    const result = await recoverSqliteBackupRestore(targetPath);
+    expect(result).toMatchObject({
+      status: "completed",
+      rollbackPath: null,
+      reason: "The installed target is valid, but the retained rollback candidate failed SQLite integrity validation and was preserved for manual inspection."
+    });
+    await expect(fsPromises.readFile(rollbackPath, "utf8")).resolves.toBe("corrupt rollback candidate");
+    await expect(fsPromises.access(journalPath)).rejects.toMatchObject({ code: "ENOENT" });
+    const installed = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(installed.prepare("SELECT value FROM sample").get()).toEqual({ value: "sync-failure" });
+    } finally {
+      installed.close();
+    }
+  });
+
 });

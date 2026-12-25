@@ -416,17 +416,23 @@ describe("SQLite backup generation retention", () => {
       phase: "prepared"
     }) + "\n");
 
-    await expect(createSqliteBackupGeneration(database!, directory!, {
-      prefix: "test",
-      retain: 1
-    })).rejects.toMatchObject({
-      name: "SqliteBackupGenerationRetentionError",
-      errors: [expect.objectContaining({
-        name: "SqliteBackupGenerationRemovalError",
-        generationId: first.generationId,
-        failedStage: "database",
-        databaseRemoved: false
-      })]
+    let retentionFailure: unknown;
+    try {
+      await createSqliteBackupGeneration(database!, directory!, {
+        prefix: "test",
+        retain: 1
+      });
+    } catch (error) {
+      retentionFailure = error;
+    }
+    expect(retentionFailure).toBeInstanceOf(SqliteBackupGenerationRetentionError);
+    const retentionError = retentionFailure as SqliteBackupGenerationRetentionError;
+    expect(retentionError.errors).toHaveLength(1);
+    expect(retentionError.errors[0]).toMatchObject({
+      name: "SqliteBackupGenerationRemovalError",
+      generationId: first.generationId,
+      failedStage: "database",
+      databaseRemoved: false
     });
     await expect(readFile(first.destinationPath)).resolves.toBeInstanceOf(Buffer);
     await expect(readFile(first.manifestPath)).resolves.toBeInstanceOf(Buffer);

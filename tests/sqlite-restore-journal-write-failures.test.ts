@@ -10,7 +10,8 @@ import {
   createSqliteBackupGeneration,
   verifySqliteBackup,
   recoverSqliteBackupRestore,
-  restoreSqliteBackup
+  restoreSqliteBackup,
+  rollbackSqliteBackup
 } from "../packages/audit-store/src/index.js";
 
 describe("SQLite restore journal publication failures", () => {
@@ -37,6 +38,36 @@ describe("SQLite restore journal publication failures", () => {
 
     return { targetPath, backupPath: generation.destinationPath, manifestPath: generation.manifestPath };
   }
+
+  it("leaves a failed rollback manifest cleanup recoverable when restore is rejected before journaling", async () => {
+    const { targetPath, backupPath } = await fixture();
+    const firstRestore = await restoreSqliteBackup(backupPath, targetPath);
+    const rollbackPath = firstRestore.rollbackPath!;
+    const sidecarPath = targetPath + "-wal";
+    await fsPromises.writeFile(sidecarPath, "active sidecar");
+
+    const manifestPrefix = ".target.sqlite.rollback-manifest-";
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    let temporaryManifest: string | undefined;
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (typeof path === "string" && path.includes(manifestPrefix)) {
+        temporaryManifest = path;
+        throw Object.assign(new Error("injected rollback manifest cleanup failure"), { code: "EIO" });
+      }
+      return originalUnlink(path);
+    });
+
+    await expect(rollbackSqliteBackup(targetPath, rollbackPath))
+      .rejects.toThrow("Restore target has SQLite sidecar files");
+    expect(temporaryManifest).toBeDefined();
+    await expect(fsPromises.access(temporaryManifest!)).resolves.toBeUndefined();
+
+    vi.mocked(fsPromises.unlink).mockRestore();
+    await fsPromises.unlink(sidecarPath);
+    await expect(recoverSqliteBackupRestore(targetPath))
+      .resolves.toMatchObject({ status: "nothing-to-recover" });
+    await expect(fsPromises.access(temporaryManifest!)).rejects.toThrow();
+  });
 
   it("rejects a symlinked backup manifest without reading its referent", async ({ skip }) => {
     const { backupPath, manifestPath } = await fixture();

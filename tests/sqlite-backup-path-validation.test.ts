@@ -19,6 +19,17 @@ afterEach(() => {
 });
 
 describe("SQLite backup path validation", () => {
+  it("rejects rollback filenames whose UUID is not RFC 4122 version 4", () => {
+    const targetPath = join(tmpdir(), "target.sqlite");
+    const invalidVersion = join(tmpdir(), "target.sqlite.rollback-12345678-1234-1234-8234-123456789abc.sqlite");
+    const invalidVariant = join(tmpdir(), "target.sqlite.rollback-12345678-1234-4234-7234-123456789abc.sqlite");
+
+    expect(() => rollbackSqliteBackup(targetPath, invalidVersion))
+      .toThrow("rollbackPath must identify an exact rollback file generated for this target.");
+    expect(() => rollbackSqliteBackup(targetPath, invalidVariant))
+      .toThrow("rollbackPath must identify an exact rollback file generated for this target.");
+  });
+
   it("rejects using one path for both the database and its manifest", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-paths-"));
     directories.push(directory);

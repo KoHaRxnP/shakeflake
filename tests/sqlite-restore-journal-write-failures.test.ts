@@ -673,7 +673,12 @@ describe("SQLite restore journal publication failures", () => {
     const journalTemporaryPath = targetPath + ".restore-journal.json.tmp-" + uuid;
     const rollbackManifestTemporaryPath = join(directory!, ".target.sqlite.rollback-manifest-" + uuid + ".tmp");
     const lookalikePath = join(directory!, ".target.sqlite.restore-not-a-uuid.tmp");
-    for (const path of [stagedPath, journalTemporaryPath, rollbackManifestTemporaryPath, lookalikePath]) {
+    const invalidVersionPath = join(directory!, ".target.sqlite.restore-12345678-1234-1234-8234-123456789abc.tmp");
+    const invalidVariantPath = targetPath + ".restore-journal.json.tmp-12345678-1234-4234-7234-123456789abc";
+    for (const path of [
+      stagedPath, journalTemporaryPath, rollbackManifestTemporaryPath,
+      lookalikePath, invalidVersionPath, invalidVariantPath
+    ]) {
       await fsPromises.writeFile(path, "orphan");
     }
     const originalUnlink = fsPromises.unlink.bind(fsPromises);
@@ -695,6 +700,8 @@ describe("SQLite restore journal publication failures", () => {
     await expect(fsPromises.access(journalTemporaryPath)).rejects.toThrow();
     await expect(fsPromises.access(rollbackManifestTemporaryPath)).rejects.toThrow();
     await expect(fsPromises.access(lookalikePath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(invalidVersionPath)).resolves.toBeUndefined();
+    await expect(fsPromises.access(invalidVariantPath)).resolves.toBeUndefined();
 
     vi.mocked(fsPromises.unlink).mockRestore();
     await expect(recoverSqliteBackupRestore(targetPath)).resolves.toMatchObject({ status: "nothing-to-recover" });

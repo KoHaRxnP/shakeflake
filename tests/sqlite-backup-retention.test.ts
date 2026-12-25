@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { link, lstat, mkdtemp, readFile, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
+import { copyFile, link, lstat, mkdtemp, readFile, rename, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeObsoleteBackupGenerations } from "../packages/audit-store/src/sqlite-backup-rotation.js";
@@ -409,11 +409,21 @@ describe("SQLite backup generation retention", () => {
     await setup();
     const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
     const journalPath = first.destinationPath + ".restore-journal.json";
+    const token = "12345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory!, "."
+      + first.generationId + ".sqlite.restore-" + token + ".tmp");
+    const rollbackPath = first.destinationPath + ".rollback-" + token + ".sqlite";
+    const manifest = JSON.parse(await readFile(first.manifestPath, "utf8"));
+    await writeFile(stagedPath, "staged replacement");
     await writeFile(journalPath, JSON.stringify({
       format: "shakeflake-sqlite-restore-journal",
       version: 1,
       targetPath: first.destinationPath,
-      phase: "prepared"
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "prepared",
+      manifest
     }) + "\n");
 
     let retentionFailure: unknown;
@@ -445,6 +455,84 @@ describe("SQLite backup generation retention", () => {
     });
     expect(retried.removedGenerations).toContain(first.generationId + ".sqlite");
     await expect(readFile(first.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("does not prune an installed generation while its restore journal remains", async () => {
+    await setup();
+    const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const token = "22345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory!, "."
+      + first.generationId + ".sqlite.restore-" + token + ".tmp");
+    const rollbackPath = first.destinationPath + ".rollback-" + token + ".sqlite";
+    const journalPath = first.destinationPath + ".restore-journal.json";
+    const manifest = JSON.parse(await readFile(first.manifestPath, "utf8"));
+    // Model the installed phase: the target matches the verified backup,
+    // the previous database is retained separately, and staging was renamed.
+    await copyFile(first.destinationPath, rollbackPath);
+    await writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath: first.destinationPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "installed",
+      manifest
+    }) + "\n");
+
+    let retentionFailure: unknown;
+    try {
+      await createSqliteBackupGeneration(database!, directory!, {
+        prefix: "test",
+        retain: 1
+      });
+    } catch (error) {
+      retentionFailure = error;
+    }
+    expect(retentionFailure).toBeInstanceOf(SqliteBackupGenerationRetentionError);
+    const retentionError = retentionFailure as SqliteBackupGenerationRetentionError;
+    expect(retentionError.errors[0]).toMatchObject({
+      name: "SqliteBackupGenerationRemovalError",
+      generationId: first.generationId,
+      failedStage: "database",
+      databaseRemoved: false
+    });
+    await expect(readFile(first.destinationPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(first.manifestPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(rollbackPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(journalPath, "utf8")).resolves.toContain('"phase":"installed"');
+  });
+
+  it("does not mistake a previous-moved rollback candidate for a generation", async () => {
+    await setup();
+    const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const token = "32345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory!, "."
+      + first.generationId + ".sqlite.restore-" + token + ".tmp");
+    const rollbackPath = first.destinationPath + ".rollback-" + token + ".sqlite";
+    const journalPath = first.destinationPath + ".restore-journal.json";
+    const manifest = JSON.parse(await readFile(first.manifestPath, "utf8"));
+    await rename(first.destinationPath, rollbackPath);
+    await writeFile(stagedPath, "staged replacement");
+    await writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath: first.destinationPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+
+    const next = await createSqliteBackupGeneration(database!, directory!, {
+      prefix: "test",
+      retain: 1
+    });
+    expect(next.removedGenerations).toEqual([]);
+    await expect(readFile(rollbackPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(journalPath, "utf8")).resolves.toContain('"phase":"previous-moved"');
+    await expect(readFile(stagedPath, "utf8")).resolves.toBe("staged replacement");
   });
 
   it("does not prune a generation while its target operation lock is held", async () => {

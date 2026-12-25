@@ -976,7 +976,12 @@ export function rollbackSqliteBackup(
       return await restoreSqliteBackupUnlocked(source, target, manifestPath);
     } finally {
       if (manifestCreated) {
-        try { await unlink(manifestPath); } catch { /* best-effort temporary manifest cleanup */ }
+        try {
+          await unlink(manifestPath);
+          // If the shared restore cleanup could not unlink this manifest but
+          // the final retry succeeds, persist that directory-entry removal.
+          await syncDirectory(dirname(target));
+        } catch { /* best-effort temporary manifest cleanup must not mask the restore result */ }
       }
     }
     });

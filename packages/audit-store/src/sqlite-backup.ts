@@ -574,7 +574,6 @@ async function recoverSqliteBackupRestoreUnlocked(
   const rollbackExists = await exists(journal.rollbackPath);
   const stagedExists = await exists(journal.stagedPath);
   try {
-    if (rollbackExists) await assertRegularFileOrAbsent(journal.rollbackPath, "Rollback candidate");
     if (targetExists) {
       const targetEntry = await lstat(target);
       // An unexpected target occupant can be moved aside without following it
@@ -605,7 +604,7 @@ async function recoverSqliteBackupRestoreUnlocked(
         await assertSqliteIntegrityStable(journal.rollbackPath, rollbackDigest);
         retainedRollbackPath = journal.rollbackPath;
       } catch {
-        rollbackWarning = "The installed target is valid, but the retained rollback candidate failed SQLite integrity validation and was preserved for manual inspection.";
+        rollbackWarning = "The installed target is valid, but the retained rollback candidate failed file or SQLite integrity validation and was preserved for manual inspection.";
       }
     }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }

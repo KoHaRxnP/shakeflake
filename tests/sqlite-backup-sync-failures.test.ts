@@ -210,7 +210,7 @@ describe("SQLite backup directory-sync failures", () => {
     expect(result).toMatchObject({
       status: "completed",
       rollbackPath: null,
-      reason: "The installed target is valid, but the retained rollback candidate failed SQLite integrity validation and was preserved for manual inspection."
+      reason: "The installed target is valid, but the retained rollback candidate failed file or SQLite integrity validation and was preserved for manual inspection."
     });
     await expect(fsPromises.readFile(rollbackPath, "utf8")).resolves.toBe("corrupt rollback candidate");
     await expect(fsPromises.access(journalPath)).rejects.toMatchObject({ code: "ENOENT" });
@@ -220,6 +220,40 @@ describe("SQLite backup directory-sync failures", () => {
     } finally {
       installed.close();
     }
+  });
+
+
+  it("completes a valid install while preserving a non-regular rollback entry", async () => {
+    const { databasePath, manifestPath } = await setup();
+    const targetPath = join(directory!, "target.sqlite");
+    const token = "12345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory!, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+
+    await backupSqliteDatabase(source!, databasePath, manifestPath);
+    await fsPromises.copyFile(databasePath, targetPath);
+    await fsPromises.mkdir(rollbackPath);
+    const manifest = JSON.parse(await fsPromises.readFile(manifestPath, "utf8"));
+    await fsPromises.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "installed",
+      manifest
+    }));
+
+    const result = await recoverSqliteBackupRestore(targetPath);
+    expect(result).toMatchObject({
+      status: "completed",
+      rollbackPath: null,
+      reason: "The installed target is valid, but the retained rollback candidate failed file or SQLite integrity validation and was preserved for manual inspection."
+    });
+    await expect(fsPromises.stat(rollbackPath)).resolves.toMatchObject({ isDirectory: expect.any(Function) });
+    await expect(fsPromises.access(journalPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
 });

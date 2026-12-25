@@ -940,4 +940,33 @@ describe("SQLite restore journal publication failures", () => {
     await expect(fsPromises.access(targetPath)).rejects.toThrow();
   });
 
+
+  it("cleans a published journal temporary hard link after a successful restore", async () => {
+    const { targetPath, backupPath, manifestPath } = await fixture();
+    const journalPath = targetPath + ".restore-journal.json";
+    const temporaryPrefix = journalPath + ".tmp-";
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    let injected = false;
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (!injected && String(path).startsWith(temporaryPrefix)) {
+        injected = true;
+        throw Object.assign(new Error("injected journal temporary unlink failure"), { code: "EIO" });
+      }
+      return originalUnlink(path);
+    });
+
+    const result = await restoreSqliteBackup(backupPath, targetPath, manifestPath);
+    expect(injected).toBe(true);
+    expect(result.integrity).toBe("ok");
+    const installed = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(installed.prepare("SELECT value FROM sample").get()).toEqual({ value: "replacement" });
+    } finally { installed.close(); }
+
+    const entries = await fsPromises.readdir(directory!);
+    expect(entries.some(name => name.startsWith("target.sqlite.restore-journal.json.tmp-"))).toBe(false);
+    await expect(fsPromises.access(journalPath)).rejects.toThrow();
+    expect(result.rollbackPath).toMatch(/\.rollback-[0-9a-f-]{36}\.sqlite$/);
+    await expect(fsPromises.access(result.rollbackPath!)).resolves.toBeUndefined();
+  });
 });

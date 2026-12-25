@@ -14,6 +14,18 @@ export interface SqliteBackupManifest {
   readonly sha256: string;
 }
 
+export interface SqliteBackupProgress {
+  readonly remainingPages: number;
+  readonly totalPages: number;
+}
+
+export interface SqliteBackupOptions {
+  /** Number of pages copied per native SQLite backup step. Defaults to 100. */
+  readonly rate?: number;
+  /** Synchronous progress observer. It must return promptly and must not throw. */
+  readonly onProgress?: (progress: SqliteBackupProgress) => void;
+}
+
 export interface SqliteBackupResult {
   readonly destinationPath: string;
   readonly manifestPath: string;
@@ -241,9 +253,19 @@ async function assertSqliteIntegrityStable(path: string, expectedDigest?: string
 export async function backupSqliteDatabase(
   source: DatabaseSync,
   destinationPath: string,
-  manifestPath = destinationPath + ".manifest.json"
+  manifestPath = destinationPath + ".manifest.json",
+  options: SqliteBackupOptions = {}
 ): Promise<SqliteBackupResult> {
   assertPath(destinationPath, "destinationPath");
+  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    throw new TypeError("options must be an object.");
+  }
+  if (options.rate !== undefined && (!Number.isSafeInteger(options.rate) || options.rate <= 0)) {
+    throw new TypeError("options.rate must be a positive safe integer.");
+  }
+  if (options.onProgress !== undefined && typeof options.onProgress !== "function") {
+    throw new TypeError("options.onProgress must be a function.");
+  }
   assertPath(manifestPath, "manifestPath");
   const destination = resolve(destinationPath);
   const manifestDestination = resolve(manifestPath);
@@ -258,7 +280,15 @@ export async function backupSqliteDatabase(
   try {
     // Keep partially copied bytes away from the published destination. A crash
     // may leave a uniquely named staging file, but it is not a generation.
-    pagesCopied = await backup(source, databaseTemporaryPath);
+    const nativeBackupOptions: { rate?: number; progress?: (progress: SqliteBackupProgress) => void } = {};
+    if (options.rate !== undefined) nativeBackupOptions.rate = options.rate;
+    if (options.onProgress !== undefined) {
+      nativeBackupOptions.progress = progress => options.onProgress!(Object.freeze({
+        remainingPages: progress.remainingPages,
+        totalPages: progress.totalPages
+      }));
+    }
+    pagesCopied = await backup(source, databaseTemporaryPath, nativeBackupOptions);
     if (!Number.isSafeInteger(pagesCopied) || pagesCopied < 0) {
       throw new Error("SQLite backup returned an invalid page count.");
     }

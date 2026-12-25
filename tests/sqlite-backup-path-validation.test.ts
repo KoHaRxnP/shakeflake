@@ -165,6 +165,25 @@ describe("SQLite backup path validation", () => {
     expect(await readFile(targetPath)).toEqual(sourceBytes);
   });
 
+  it("rejects a rollback source hard-linked to its target without changing either path", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-rollback-hardlink-target-"));
+    directories.push(directory);
+    const targetPath = join(directory, "target.sqlite");
+    const rollbackPath = join(directory, "target.sqlite.rollback-12345678-1234-4234-8234-123456789abc.sqlite");
+    const target = new DatabaseSync(targetPath);
+    databases.push(target);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('preserve');");
+    target.close();
+    await link(targetPath, rollbackPath);
+    const originalBytes = await readFile(targetPath);
+
+    await expect(rollbackSqliteBackup(targetPath, rollbackPath))
+      .rejects.toThrow("backup database and restore target must refer to distinct files.");
+
+    expect(await readFile(targetPath)).toEqual(originalBytes);
+    expect(await readFile(rollbackPath)).toEqual(originalBytes);
+  });
+
   it("rejects a restore target hard-linked to the backup manifest", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-hardlink-manifest-"));
     directories.push(directory);

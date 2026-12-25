@@ -58,6 +58,58 @@ describe("SQLite backup progress", () => {
     }
   });
 
+  it("restarts around bounded writes from another connection and includes the final source state", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-progress-"));
+    directories.push(directory);
+    const sourcePath = join(directory, "source.sqlite");
+    const destinationPath = join(directory, "backup.sqlite");
+    const source = new DatabaseSync(sourcePath);
+    const writer = new DatabaseSync(sourcePath);
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      const insertInitial = source.prepare("INSERT INTO sample VALUES (?)");
+      for (let index = 0; index < 192; index++) {
+        insertInitial.run(String(index).padStart(4, "0") + "x".repeat(4092));
+      }
+      writer.exec("CREATE TABLE IF NOT EXISTS external_writes (value INTEGER NOT NULL)");
+      const insertExternal = writer.prepare("INSERT INTO external_writes VALUES (?)");
+      let writesRemaining = 3;
+      let progressEvents = 0;
+
+      const result = await backupSqliteDatabase(
+        source,
+        destinationPath,
+        undefined,
+        {
+          rate: 1,
+          onProgress: () => {
+            progressEvents++;
+            if (writesRemaining > 0) {
+              insertExternal.run(3 - writesRemaining);
+              writesRemaining--;
+            }
+          }
+        }
+      );
+
+      expect(progressEvents).toBeGreaterThan(3);
+      expect(writesRemaining).toBe(0);
+      const backupConnection = new DatabaseSync(destinationPath, { readOnly: true });
+      try {
+        const rows = backupConnection.prepare(
+          "SELECT value FROM external_writes ORDER BY value"
+        ).all() as Array<{ value: number }>;
+        expect(rows.map(row => row.value)).toEqual([0, 1, 2]);
+      } finally {
+        backupConnection.close();
+      }
+      expect(result.pagesCopied).toBeGreaterThan(0);
+    } finally {
+      writer.close();
+      source.close();
+    }
+  });
+
   it("rejects invalid rates before creating staging files", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-progress-"));
     directories.push(directory);

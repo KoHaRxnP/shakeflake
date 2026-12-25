@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
-import { link, mkdir, readFile, symlink } from "node:fs/promises";
+import { link, mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -144,6 +144,49 @@ describe("SQLite backup path validation", () => {
 
     await expect(verifySqliteBackup(backupPath, hardLinkedManifest))
       .rejects.toThrow("backup database and backup manifest must refer to distinct files.");
+  });
+
+  it("rejects WAL and SHM sidecars before restore or rollback mutates the target", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-sidecars-"));
+    directories.push(directory);
+    const source = new DatabaseSync(":memory:");
+    databases.push(source);
+    source.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('replacement');");
+    const backupPath = join(directory, "backup.sqlite");
+    const targetPath = join(directory, "target.sqlite");
+    const target = new DatabaseSync(targetPath);
+    databases.push(target);
+    target.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    target.close();
+    await backupSqliteDatabase(source, backupPath);
+
+    for (const suffix of ["-wal", "-shm"]) {
+      const sidecarPath = targetPath + suffix;
+      const originalBytes = await readFile(targetPath);
+      await writeFile(sidecarPath, "preserve sidecar");
+
+      await expect(restoreSqliteBackup(backupPath, targetPath))
+        .rejects.toThrow("Restore target has SQLite sidecar files");
+      expect(await readFile(targetPath)).toEqual(originalBytes);
+      expect(await readFile(sidecarPath, "utf8")).toBe("preserve sidecar");
+      await expect(inspectSqliteBackupRestoreState(targetPath)).resolves.toMatchObject({ status: "none" });
+      await unlink(sidecarPath);
+    }
+
+    const restored = await restoreSqliteBackup(backupPath, targetPath);
+    expect(restored.rollbackPath).not.toBeNull();
+    for (const suffix of ["-wal", "-shm"]) {
+      const sidecarPath = targetPath + suffix;
+      const originalBytes = await readFile(targetPath);
+      await writeFile(sidecarPath, "preserve sidecar");
+
+      await expect(rollbackSqliteBackup(targetPath, restored.rollbackPath!))
+        .rejects.toThrow("Restore target has SQLite sidecar files");
+      expect(await readFile(targetPath)).toEqual(originalBytes);
+      expect(await readFile(sidecarPath, "utf8")).toBe("preserve sidecar");
+      await expect(inspectSqliteBackupRestoreState(targetPath)).resolves.toMatchObject({ status: "none" });
+      await unlink(sidecarPath);
+    }
   });
 
   it("rejects a restore target hard-linked to the backup without changing either path", async () => {

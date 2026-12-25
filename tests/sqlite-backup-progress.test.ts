@@ -138,6 +138,21 @@ describe("SQLite backup progress", () => {
     }
   });
 
+
+  it("rejects a closed source connection without leaving staging files", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-progress-"));
+    directories.push(directory);
+    const source = new DatabaseSync(":memory:");
+    source.exec("CREATE TABLE sample (value INTEGER NOT NULL)");
+    source.close();
+
+    await expect(backupSqliteDatabase(
+      source,
+      join(directory, "backup.sqlite")
+    )).rejects.toThrow();
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
   it("rejects invalid rates before creating staging files", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-progress-"));
     directories.push(directory);

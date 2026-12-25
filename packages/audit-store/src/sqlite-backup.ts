@@ -1015,7 +1015,7 @@ export async function listSqliteRollbackFiles(
   targetPath: string
 ): Promise<readonly SqliteRollbackFileInspection[]> {
   assertPath(targetPath, "targetPath");
-  const target = resolve(targetPath);
+  const target = await resolveEntryPath(targetPath);
   const prefix = basename(target) + ".rollback-";
   const suffix = ".sqlite";
   const entries = await readdir(dirname(target), { withFileTypes: true });

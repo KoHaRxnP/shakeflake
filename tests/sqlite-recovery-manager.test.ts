@@ -1421,17 +1421,29 @@ describe("SQLite recovery manager diagnostics", () => {
       "." + generationId + ".sqlite.backup-92345678-1234-4234-8234-923456789abc.tmp"
     );
     const fs = await import("node:fs/promises");
-    const handle = await fs.open(stagingPath, "w");
-    try {
-      // A single-byte write at the largest accepted file offset creates a
-      // sparse file whose resulting size is one byte beyond safe integer range.
-      await handle.write(Buffer.from([0]), 0, 1, Number.MAX_SAFE_INTEGER);
-    } finally {
-      await handle.close();
-    }
+    await fs.writeFile(stagingPath, "");
+
+    // Simulate a filesystem reporting a size outside JavaScript's safe integer
+    // range. Not every CI filesystem supports creating a file of that size.
+    const originalLstat = fsPromises.lstat;
+    const lstatSpy = vi.spyOn(fsPromises, "lstat").mockImplementation(async (path, options) => {
+      const info = await originalLstat(path, options);
+      if (String(path) !== stagingPath) return info;
+      return new Proxy(info, {
+        get(target, property, receiver) {
+          return property === "size" ? BigInt(Number.MAX_SAFE_INTEGER) + 1n
+            : Reflect.get(target, property, receiver);
+        }
+      }) as typeof info;
+    });
 
     const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "managed" });
-    const snapshot = await manager.inspect();
+    let snapshot;
+    try {
+      snapshot = await manager.inspect();
+    } finally {
+      lstatSpy.mockRestore();
+    }
     expect(snapshot.temporaryFiles).toContainEqual(expect.objectContaining({
       path: stagingPath,
       status: "regular-file",

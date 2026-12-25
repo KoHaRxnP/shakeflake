@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { access, copyFile, lstat, link, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
+import { realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 
@@ -20,6 +21,13 @@ export interface SqliteBackupResult {
   readonly sha256: string;
   readonly integrity: "ok";
   readonly durability: "file-synced-directory-sync-unsupported" | "file-and-directory-synced";
+}
+
+/** Resolve an entry through its existing parent directory, without following the final entry. */
+async function resolveEntryPath(path: string): Promise<string> {
+  const absolute = resolve(path);
+  const parent = await realpath(dirname(absolute));
+  return join(parent, basename(absolute));
 }
 
 function assertPath(value: string, name: string): void {
@@ -791,9 +799,15 @@ async function restoreSqliteBackupUnlocked(
   assertPath(backupPath, "backupPath");
   assertPath(targetPath, "targetPath");
   assertPath(manifestPath, "manifestPath");
-  const source = resolve(backupPath);
-  const target = resolve(targetPath);
-  const manifestPathResolved = resolve(manifestPath);
+  // Pin every entry to the physical parent directories observed at operation
+  // start. Later retargeting of an input parent symlink cannot redirect the
+  // path-based restore into a different directory. This is not protection
+  // against renaming/replacing the resolved directories themselves.
+  const [source, target, manifestPathResolved] = await Promise.all([
+    resolveEntryPath(backupPath),
+    resolveEntryPath(targetPath),
+    resolveEntryPath(manifestPath)
+  ]);
   if (source === target || manifestPathResolved === target || source === manifestPathResolved) {
     throw new TypeError("The backup, manifest, and restore target must be distinct paths.");
   }
@@ -946,15 +960,21 @@ export function rollbackSqliteBackup(
 }
 
 /** Restore under an exclusive target-specific filesystem lock. */
-export function restoreSqliteBackup(
+export async function restoreSqliteBackup(
   backupPath: string,
   targetPath: string,
   manifestPath = backupPath + ".manifest.json"
 ): Promise<SqliteBackupRestoreResult> {
+  assertPath(backupPath, "backupPath");
   assertPath(targetPath, "targetPath");
-  const target = resolve(targetPath);
+  assertPath(manifestPath, "manifestPath");
+  const [source, target, manifest] = await Promise.all([
+    resolveEntryPath(backupPath),
+    resolveEntryPath(targetPath),
+    resolveEntryPath(manifestPath)
+  ]);
   return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", () =>
-    restoreSqliteBackupUnlocked(backupPath, target, manifestPath)
+    restoreSqliteBackupUnlocked(source, target, manifest)
   );
 }
 

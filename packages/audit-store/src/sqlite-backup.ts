@@ -944,7 +944,7 @@ async function restoreSqliteBackupUnlocked(
   try {
     // lstat observes dangling symlinks and other directory entries too;
     // access() would follow a dangling sidecar symlink and mistake it for absence.
-    for (const sidecar of [target + "-wal", target + "-shm"]) {
+    for (const sidecar of [target + "-journal", target + "-wal", target + "-shm"]) {
       try {
         await lstat(sidecar);
         throw new Error("Restore target has SQLite sidecar files; close all connections and resolve them before restoring.");

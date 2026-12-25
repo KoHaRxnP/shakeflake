@@ -405,6 +405,42 @@ describe("SQLite backup generation retention", () => {
     expect(remaining.every(item => item.status === "verified")).toBe(true);
   });
 
+  it("preserves a generation that has a pending restore journal even when no operation lock is held", async () => {
+    await setup();
+    const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const journalPath = first.destinationPath + ".restore-journal.json";
+    await writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath: first.destinationPath,
+      phase: "prepared"
+    }) + "\n");
+
+    await expect(createSqliteBackupGeneration(database!, directory!, {
+      prefix: "test",
+      retain: 1
+    })).rejects.toMatchObject({
+      name: "SqliteBackupGenerationRetentionError",
+      errors: [expect.objectContaining({
+        name: "SqliteBackupGenerationRemovalError",
+        generationId: first.generationId,
+        failedStage: "database",
+        databaseRemoved: false
+      })]
+    });
+    await expect(readFile(first.destinationPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(first.manifestPath)).resolves.toBeInstanceOf(Buffer);
+    await expect(readFile(journalPath, "utf8")).resolves.toContain("shakeflake-sqlite-restore-journal");
+
+    await unlink(journalPath);
+    const retried = await createSqliteBackupGeneration(database!, directory!, {
+      prefix: "test",
+      retain: 1
+    });
+    expect(retried.removedGenerations).toContain(first.generationId + ".sqlite");
+    await expect(readFile(first.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("does not prune a generation while its target operation lock is held", async () => {
     await setup();
     const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });

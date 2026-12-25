@@ -92,16 +92,21 @@ export async function removeObsoleteBackupGenerations(
       await withSqliteFilesystemLock(candidatePath + ".shakeflake-operation.lock", async () => {
         let databaseRemoved = false;
         const manifestPath = candidatePath + ".manifest.json";
+        // A generation may also be used as a restore target. Its durable
+        // journal remains authoritative even when no operation currently
+        // holds the target lock, so never prune a target awaiting recovery.
         try {
-          // A generation may also be used as a restore target. Its durable
-          // journal remains authoritative even when no operation currently
-          // holds the target lock, so never prune a target awaiting recovery.
-          try {
-            await lstat(candidatePath + ".restore-journal.json");
-            throw new Error("A restore journal exists for this backup generation; recovery must be completed before retention.");
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          await lstat(candidatePath + ".restore-journal.json");
+          throw new Error("A restore journal exists for this backup generation; recovery must be completed before retention.");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            failures.push(new SqliteBackupGenerationRemovalError(
+              generation.name.slice(0, -".sqlite".length), "database", false, error
+            ));
+            return;
           }
+        }
+        try {
           // Check both halves before deleting either one. In particular, a
           // manifest already changed since verification must not be discovered
           // only after its database has been removed.

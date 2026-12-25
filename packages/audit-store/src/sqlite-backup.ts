@@ -941,7 +941,7 @@ export function rollbackSqliteBackup(
   const expectedPrefix = basename(lexicalTarget) + ".rollback-";
   const lexicalName = basename(lexicalSource);
   if (!lexicalName.startsWith(expectedPrefix)
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.sqlite$/i
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.sqlite$/i
       .test(lexicalName.slice(expectedPrefix.length))) {
     throw new TypeError("rollbackPath must identify an exact rollback file generated for this target.");
   }

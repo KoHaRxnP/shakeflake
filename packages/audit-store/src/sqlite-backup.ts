@@ -306,8 +306,8 @@ export async function verifySqliteBackup(
     throw new TypeError("The backup database and manifest must be distinct paths.");
   }
   await assertDistinctFileEntries(
-    destinationPath, "The backup database",
-    manifestPath, "The backup manifest"
+    destinationPath, "backup database",
+    manifestPath, "backup manifest"
   );
   const raw = await readBackupManifest(manifestPath);
   let parsed: unknown;
@@ -835,8 +835,8 @@ async function restoreSqliteBackupUnlocked(
     await assertSqliteIntegrityStable(stagedPath, manifest.sha256);
     hadPreviousTarget = await assertRegularFileOrAbsent(target, "Restore target");
     if (hadPreviousTarget) {
-      await assertDistinctFileEntries(source, "The backup database", target, "The restore target");
-      await assertDistinctFileEntries(manifestPathResolved, "The backup manifest", target, "The restore target");
+      await assertDistinctFileEntries(source, "backup database", target, "restore target");
+      await assertDistinctFileEntries(manifestPathResolved, "backup manifest", target, "restore target");
     }
     await assertPathAbsent(rollbackPath, "Rollback destination");
     const journal: SqliteRestoreJournal = Object.freeze({

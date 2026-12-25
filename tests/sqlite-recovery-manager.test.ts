@@ -1707,4 +1707,99 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(await fs.readFile(journalPath, "utf8")).toContain("shakeflake-sqlite-restore-journal");
   });
 
+
+  it("aligns inspection and recovery when a directory occupies the target but a valid rollback exists", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const { createHash } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.mkdir(targetPath);
+    await fs.writeFile(join(targetPath, "preserve.txt"), "unexpected occupant");
+    const rollback = new DatabaseSync(rollbackPath);
+    rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('rollback-candidate');");
+    rollback.close();
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: createHash("sha256").update(await fs.readFile(rollbackPath)).digest("hex")
+    };
+    await fs.writeFile(stagedPath, "interrupted staging bytes");
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    const before = await manager.inspect(targetPath);
+    expect(before.restore).toMatchObject({
+      status: "valid",
+      recoveryAssessment: "recoverable",
+      rollbackExists: true
+    });
+    const result = await manager.recover(targetPath);
+    expect(result).toMatchObject({ status: "rolled-back", rollbackPath: null, reason: null });
+    const recovered = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(recovered.prepare("SELECT value FROM sample").get()).toEqual({ value: "rollback-candidate" });
+    } finally { recovered.close(); }
+    const entries = await fs.readdir(directory);
+    const conflict = entries.find(name => name.startsWith("target.sqlite.recovery-conflict-"));
+    expect(conflict).toBeDefined();
+    expect(await fs.readFile(join(directory, conflict!, "preserve.txt"), "utf8")).toBe("unexpected occupant");
+  });
+
+  it("aligns inspection and recovery when an installed-phase target is corrupt and no rollback exists", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
+    const fs = await import("node:fs/promises");
+    const targetPath = join(directory, "target.sqlite");
+    const token = "12345678-1234-4234-8234-123456789abc";
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+    await fs.writeFile(targetPath, "corrupt installed target");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "a".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "installed",
+      manifest
+    }) + "\n");
+
+    const manager = new SqliteRecoveryManager(directory);
+    const before = await manager.inspect(targetPath);
+    expect(before.restore).toMatchObject({
+      status: "valid",
+      phase: "installed",
+      recoveryAssessment: "manual-intervention"
+    });
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      reason: "Neither the installed target nor a safe rollback state could be established."
+    });
+    expect(await fs.readFile(targetPath, "utf8")).toBe("corrupt installed target");
+    expect(await fs.readFile(journalPath, "utf8")).toContain("shakeflake-sqlite-restore-journal");
+  });
+
 });

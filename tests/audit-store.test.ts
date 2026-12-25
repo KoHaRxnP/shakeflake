@@ -88,6 +88,21 @@ describe("SQLite registry audit store", () => {
     }
   });
 
+  it("does not roll back a transaction owned by the caller", () => {
+    const db = new DatabaseSync(":memory:");
+    store = new SqliteRegistryAuditStore(db);
+    db.exec("BEGIN");
+    expect(() => store!.append(genesis)).toThrow(/within a transaction|transaction within/i);
+
+    db.exec("CREATE TABLE caller_work (value TEXT)");
+    db.prepare("INSERT INTO caller_work VALUES (?)").run("still-active");
+    db.exec("COMMIT");
+    expect(db.prepare("SELECT value FROM caller_work").get()).toEqual({ value: "still-active" });
+    expect(store!.read(genesis.logId)).toBeNull();
+
+    expect(store!.append(genesis)).toMatchObject({ revision: 1, entryCount: 1 });
+  });
+
   it("rolls back both log and head rows when the second write fails", () => {
     const db = new DatabaseSync(":memory:");
     store = new SqliteRegistryAuditStore(db);

@@ -146,7 +146,7 @@ describe("SQLite backup path validation", () => {
       .rejects.toThrow("backup database and backup manifest must refer to distinct files.");
   });
 
-  it("rejects WAL and SHM sidecars before restore or rollback mutates the target", async () => {
+  it("rejects rollback-journal, WAL, and SHM sidecars before restore or rollback mutates the target", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-restore-sidecars-"));
     directories.push(directory);
     const source = new DatabaseSync(":memory:");
@@ -160,7 +160,7 @@ describe("SQLite backup path validation", () => {
     target.close();
     await backupSqliteDatabase(source, backupPath);
 
-    for (const suffix of ["-wal", "-shm"]) {
+    for (const suffix of ["-journal", "-wal", "-shm"]) {
       const sidecarPath = targetPath + suffix;
       const originalBytes = await readFile(targetPath);
       await writeFile(sidecarPath, "preserve sidecar");

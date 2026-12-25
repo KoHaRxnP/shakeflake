@@ -293,6 +293,66 @@ describe("SQLite recovery manager diagnostics", () => {
     expect(await fs.readFile(unrelated, "utf8")).toBe("keep");
   });
 
+  it("preserves an interrupted restore when target SQLite sidecars remain", async () => {
+    directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-sidecars-"));
+    const fs = await import("node:fs/promises");
+    const { randomUUID } = await import("node:crypto");
+    const targetPath = join(directory, "target.sqlite");
+    const token = randomUUID();
+    const stagedPath = join(directory, ".target.sqlite.restore-" + token + ".tmp");
+    const rollbackPath = targetPath + ".rollback-" + token + ".sqlite";
+    const journalPath = targetPath + ".restore-journal.json";
+
+    const rollback = new DatabaseSync(rollbackPath);
+    rollback.exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('original');");
+    rollback.close();
+    const rollbackBytes = await fs.readFile(rollbackPath);
+    await fs.writeFile(stagedPath, "staged replacement");
+    const manifest = {
+      format: "shakeflake-sqlite-backup",
+      formatVersion: 1,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      pagesCopied: 1,
+      sha256: "a".repeat(64)
+    };
+    await fs.writeFile(journalPath, JSON.stringify({
+      format: "shakeflake-sqlite-restore-journal",
+      version: 1,
+      targetPath,
+      stagedPath,
+      rollbackPath,
+      hadPreviousTarget: true,
+      phase: "previous-moved",
+      manifest
+    }) + "\n");
+    const sidecarPath = targetPath + "-journal";
+    await fs.writeFile(sidecarPath, "unresolved journal");
+    const journalBytes = await fs.readFile(journalPath);
+    const stagedBytes = await fs.readFile(stagedPath);
+
+    const manager = new SqliteRecoveryManager(directory);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "manual-intervention",
+      rollbackPath,
+      reason: "Restore target has SQLite sidecar files; close all connections and resolve them before restoring."
+    });
+    expect(await fs.readFile(rollbackPath)).toEqual(rollbackBytes);
+    expect(await fs.readFile(stagedPath)).toEqual(stagedBytes);
+    expect(await fs.readFile(journalPath)).toEqual(journalBytes);
+    await expect(fs.access(targetPath)).rejects.toMatchObject({ code: "ENOENT" });
+
+    await fs.unlink(sidecarPath);
+    await expect(manager.recover(targetPath)).resolves.toMatchObject({
+      status: "rolled-back",
+      rollbackPath: null,
+      reason: null
+    });
+    const recovered = new DatabaseSync(targetPath, { readOnly: true });
+    try {
+      expect(recovered.prepare("SELECT value FROM sample").get()).toEqual({ value: "original" });
+    } finally { recovered.close(); }
+  });
+
   it("can retry recovery after rollback-candidate validation fails and the candidate is repaired", async () => {
     directory = await mkdtemp(join(tmpdir(), "shakeflake-recovery-manager-"));
     const fs = await import("node:fs/promises");

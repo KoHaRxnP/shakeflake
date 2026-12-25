@@ -732,6 +732,7 @@ export async function recoverSqliteBackupRestore(
 }
 
 export interface SqliteBackupRestoreState {
+  /** Journal parsing status only; valid does not by itself mean recovery is possible. */
   readonly status: "none" | "valid" | "invalid";
   readonly targetPath: string;
   readonly journalPath: string;
@@ -739,10 +740,81 @@ export interface SqliteBackupRestoreState {
   readonly hadPreviousTarget: boolean | null;
   readonly stagedExists: boolean | null;
   readonly rollbackExists: boolean | null;
+  /** Read-only assessment of whether the observed artifacts provide a supported recovery path. */
+  readonly recoveryAssessment: "not-required" | "recoverable" | "manual-intervention";
+  readonly recoveryAssessmentReason: string | null;
   readonly error: string | null;
 }
 
-/** Inspect a restore journal without changing files or attempting recovery. */
+type RestoreEntryKind = "absent" | "regular-file" | "non-regular";
+
+async function inspectRestoreEntryKind(path: string): Promise<RestoreEntryKind> {
+  try {
+    const entry = await lstat(path);
+    return entry.isFile() ? "regular-file" : "non-regular";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    throw error;
+  }
+}
+
+/**
+ * Assess the currently observed recovery candidates without changing files.
+ * This validates only the candidate needed for the selected recovery path;
+ * it is a point-in-time diagnostic, not a reservation or guarantee that a
+ * later recovery operation will succeed.
+ */
+async function assessRestoreRecovery(
+  target: string,
+  journal: SqliteRestoreJournal
+): Promise<{ assessment: "recoverable" | "manual-intervention"; reason: string | null }> {
+  try {
+    const [targetKind, stagedKind, rollbackKind] = await Promise.all([
+      inspectRestoreEntryKind(target),
+      inspectRestoreEntryKind(journal.stagedPath),
+      inspectRestoreEntryKind(journal.rollbackPath)
+    ]);
+
+    if (rollbackKind === "non-regular") {
+      return { assessment: "manual-intervention", reason: "The rollback path is not a regular file." };
+    }
+    if (targetKind === "non-regular" && !(journal.hadPreviousTarget && rollbackKind === "regular-file")) {
+      return { assessment: "manual-intervention", reason: "The target is not a regular file and no validated rollback path is available." };
+    }
+
+    // The installed backup is the preferred completion path, even if a
+    // staged file remains from an interrupted publication.
+    if (targetKind === "regular-file" && await matchesManifest(target, journal.manifest)) {
+      return { assessment: "recoverable", reason: "The target matches the journal's backup manifest and passes SQLite integrity validation." };
+    }
+
+    if (journal.hadPreviousTarget && rollbackKind === "regular-file") {
+      const rollbackDigest = await hashFile(journal.rollbackPath);
+      await assertSqliteIntegrityStable(journal.rollbackPath, rollbackDigest);
+      return { assessment: "recoverable", reason: "A regular rollback candidate passes SQLite integrity validation." };
+    }
+
+    if (journal.hadPreviousTarget && targetKind === "regular-file"
+      && rollbackKind === "absent"
+      && (journal.phase === "prepared" || journal.phase === "previous-moved")) {
+      await assertSqliteIntegrityStable(target);
+      return { assessment: "recoverable", reason: "The existing target is a valid SQLite database for the journal phase; recovery can retain it." };
+    }
+
+    if (!journal.hadPreviousTarget && targetKind === "absent") {
+      return { assessment: "recoverable", reason: "The restore began without a previous target and no target is installed; recovery can abandon the interrupted restore." };
+    }
+
+    // stagedKind is intentionally observed even though staged bytes alone are
+    // never sufficient to reconstruct or authorize a target database.
+    void stagedKind;
+    return { assessment: "manual-intervention", reason: "The observed target and rollback artifacts do not match a supported recovery state." };
+  } catch {
+    return { assessment: "manual-intervention", reason: "A required recovery candidate is missing, unreadable, non-regular, or failed SQLite integrity validation." };
+  }
+}
+
+/** Inspect a restore journal and assess recovery candidates without mutation. */
 export async function inspectSqliteBackupRestoreState(
   targetPath: string
 ): Promise<SqliteBackupRestoreState> {
@@ -752,7 +824,8 @@ export async function inspectSqliteBackupRestoreState(
   if (!await exists(journalPath)) {
     return Object.freeze({
       status: "none", targetPath: target, journalPath, phase: null,
-      hadPreviousTarget: null, stagedExists: null, rollbackExists: null, error: null
+      hadPreviousTarget: null, stagedExists: null, rollbackExists: null,
+      recoveryAssessment: "not-required", recoveryAssessmentReason: null, error: null
     });
   }
   let parsed: unknown;
@@ -762,6 +835,8 @@ export async function inspectSqliteBackupRestoreState(
     return Object.freeze({
       status: "invalid", targetPath: target, journalPath, phase: null,
       hadPreviousTarget: null, stagedExists: null, rollbackExists: null,
+      recoveryAssessment: "manual-intervention",
+      recoveryAssessmentReason: "The restore journal cannot be safely parsed.",
       error: "Restore journal is unreadable."
     });
   }
@@ -769,15 +844,24 @@ export async function inspectSqliteBackupRestoreState(
     return Object.freeze({
       status: "invalid", targetPath: target, journalPath, phase: null,
       hadPreviousTarget: null, stagedExists: null, rollbackExists: null,
+      recoveryAssessment: "manual-intervention",
+      recoveryAssessmentReason: "The restore journal schema or target binding is invalid.",
       error: "Restore journal has an invalid format or target binding."
     });
   }
-  const [stagedExists, rollbackExists] = await Promise.all([
-    exists(parsed.stagedPath), exists(parsed.rollbackPath)
+  const [stagedKind, rollbackKind, assessment] = await Promise.all([
+    inspectRestoreEntryKind(parsed.stagedPath),
+    inspectRestoreEntryKind(parsed.rollbackPath),
+    assessRestoreRecovery(target, parsed)
   ]);
   return Object.freeze({
     status: "valid", targetPath: target, journalPath, phase: parsed.phase,
-    hadPreviousTarget: parsed.hadPreviousTarget, stagedExists, rollbackExists, error: null
+    hadPreviousTarget: parsed.hadPreviousTarget,
+    stagedExists: stagedKind !== "absent",
+    rollbackExists: rollbackKind !== "absent",
+    recoveryAssessment: assessment.assessment,
+    recoveryAssessmentReason: assessment.reason,
+    error: null
   });
 }
 

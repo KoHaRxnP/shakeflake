@@ -63,6 +63,31 @@ describe("SQLite registry audit store", () => {
     });
   });
 
+  it("surfaces SQLite writer contention without partial append and succeeds after release", () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-audit-contention-"));
+    const filename = join(directory, "audit.sqlite");
+    const writer = new DatabaseSync(filename);
+    try {
+      store = new SqliteRegistryAuditStore(new DatabaseSync(filename));
+      writer.exec("BEGIN IMMEDIATE");
+
+      expect(() => store!.append(genesis)).toThrow(/database is locked|busy/i);
+      writer.exec("ROLLBACK");
+
+      expect(store!.append(genesis)).toMatchObject({
+        revision: 1,
+        entryCount: 1,
+        receiptHeadDigest: genesis.receiptHeadDigest
+      });
+      expect(store!.read(genesis.logId)).toMatchObject({ revision: 1, entryCount: 1 });
+    } finally {
+      writer.close();
+      store?.close();
+      store = undefined;
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("rolls back both log and head rows when the second write fails", () => {
     const db = new DatabaseSync(":memory:");
     store = new SqliteRegistryAuditStore(db);

@@ -4,7 +4,7 @@ import { link, mkdir, readFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { backupSqliteDatabase, inspectSqliteBackupRestoreState, recoverSqliteBackupRestore, restoreSqliteBackup, rollbackSqliteBackup, verifySqliteBackup } from "../packages/audit-store/src/index.js";
+import { backupSqliteDatabase, inspectSqliteBackupRestoreState, recoverSqliteBackupRestore, restoreSqliteBackup, rollbackSqliteBackup, SqliteRecoveryManager, verifySqliteBackup } from "../packages/audit-store/src/index.js";
 
 const databases: DatabaseSync[] = [];
 const directories: string[] = [];
@@ -114,6 +114,10 @@ describe("SQLite backup path validation", () => {
       status: "nothing-to-recover",
       targetPath: physicalTargetPath
     });
+    const manager = new SqliteRecoveryManager(directory);
+    const snapshot = await manager.inspect(aliasedTargetPath);
+    expect(snapshot.restore?.targetPath).toBe(physicalTargetPath);
+    expect(snapshot.rollbackFiles?.every(file => file.path.startsWith(physicalDirectory))).toBe(true);
   });
 
   it("does not accept a hard-linked database as its manifest", async () => {

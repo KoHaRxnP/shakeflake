@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, stat, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { lstat, mkdir, readdir, realpath, stat, unlink } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { withSqliteFilesystemLock } from "./filesystem-lock.js";
 import { backupSqliteDatabase, verifySqliteBackup, type SqliteBackupResult } from "./sqlite-backup.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -82,40 +82,57 @@ export async function removeObsoleteBackupGenerations(
   const removedGenerations: string[] = [];
   const failures: unknown[] = [...initialFailures];
   for (const generation of obsolete) {
-    let databaseRemoved = false;
+    // Restore/rollback operations lock the exact target path. Acquire that
+    // same lock before the final identity checks and unlink operations so a
+    // verified generation cannot be moved or replaced while retention prunes it.
+    let candidatePath: string;
     try {
-      // Check both halves before deleting either one. In particular, a
-      // manifest already changed since verification must not be discovered
-      // only after its database has been removed.
-      await assertFileIdentityUnchanged(generation.path + ".manifest.json", generation.manifestIdentity);
+      const absolutePath = resolve(generation.path);
+      candidatePath = join(await realpath(dirname(absolutePath)), basename(absolutePath));
+      await withSqliteFilesystemLock(candidatePath + ".shakeflake-operation.lock", async () => {
+        let databaseRemoved = false;
+        const manifestPath = candidatePath + ".manifest.json";
+        try {
+          // Check both halves before deleting either one. In particular, a
+          // manifest already changed since verification must not be discovered
+          // only after its database has been removed.
+          await assertFileIdentityUnchanged(manifestPath, generation.manifestIdentity);
+        } catch (error) {
+          failures.push(new SqliteBackupGenerationRemovalError(
+            generation.name.slice(0, -".sqlite".length), "manifest", false, error
+          ));
+          return;
+        }
+        try {
+          await assertFileIdentityUnchanged(candidatePath, generation.databaseIdentity);
+          await unlinkFile(candidatePath);
+          databaseRemoved = true;
+        } catch (error) {
+          failures.push(new SqliteBackupGenerationRemovalError(
+            generation.name.slice(0, -".sqlite".length), "database", false, error
+          ));
+          return;
+        }
+        try {
+          await assertFileIdentityUnchanged(manifestPath, generation.manifestIdentity);
+          await unlinkFile(manifestPath);
+          removedGenerations.push(generation.name);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            removedGenerations.push(generation.name);
+          } else {
+            failures.push(new SqliteBackupGenerationRemovalError(
+              generation.name.slice(0, -".sqlite".length), "manifest", databaseRemoved, error
+            ));
+          }
+        }
+      });
     } catch (error) {
-      failures.push(new SqliteBackupGenerationRemovalError(
-        generation.name.slice(0, -".sqlite".length), "manifest", false, error
-      ));
-      continue;
-    }
-    try {
-      await assertFileIdentityUnchanged(generation.path, generation.databaseIdentity);
-      await unlinkFile(generation.path);
-      databaseRemoved = true;
-    } catch (error) {
+      // A target operation already in progress wins; leave the generation
+      // intact and report the conflict rather than racing its restore journal.
       failures.push(new SqliteBackupGenerationRemovalError(
         generation.name.slice(0, -".sqlite".length), "database", false, error
       ));
-      continue;
-    }
-    try {
-      await assertFileIdentityUnchanged(generation.path + ".manifest.json", generation.manifestIdentity);
-      await unlinkFile(generation.path + ".manifest.json");
-      removedGenerations.push(generation.name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        removedGenerations.push(generation.name);
-      } else {
-        failures.push(new SqliteBackupGenerationRemovalError(
-          generation.name.slice(0, -".sqlite".length), "manifest", databaseRemoved, error
-        ));
-      }
     }
   }
   if (failures.length) throw new SqliteBackupGenerationRetentionError(failures, removedGenerations);

@@ -110,6 +110,34 @@ describe("SQLite backup progress", () => {
     }
   });
 
+  it("cleans its staging file when the progress observer throws", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-progress-"));
+    directories.push(directory);
+    const source = new DatabaseSync(":memory:");
+    try {
+      source.exec("CREATE TABLE sample (value TEXT NOT NULL)");
+      const insert = source.prepare("INSERT INTO sample VALUES (?)");
+      for (let index = 0; index < 64; index++) {
+        insert.run("x".repeat(4096));
+      }
+
+      await expect(backupSqliteDatabase(
+        source,
+        join(directory, "backup.sqlite"),
+        undefined,
+        {
+          rate: 1,
+          onProgress: () => {
+            throw new Error("observer failed");
+          }
+        }
+      )).rejects.toThrow("observer failed");
+      expect(readdirSync(directory)).toEqual([]);
+    } finally {
+      source.close();
+    }
+  });
+
   it("rejects invalid rates before creating staging files", async () => {
     const directory = mkdtempSync(join(tmpdir(), "shakeflake-backup-progress-"));
     directories.push(directory);

@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
-import { access, copyFile, lstat, link, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, link, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -942,10 +942,11 @@ async function restoreSqliteBackupUnlocked(
   let stagedCreated = false;
 
   try {
-    // A live WAL/SHM pair can contain state not represented by the main file.
+    // lstat observes dangling symlinks and other directory entries too;
+    // access() would follow a dangling sidecar symlink and mistake it for absence.
     for (const sidecar of [target + "-wal", target + "-shm"]) {
       try {
-        await access(sidecar);
+        await lstat(sidecar);
         throw new Error("Restore target has SQLite sidecar files; close all connections and resolve them before restoring.");
       } catch (error) {
         if (error instanceof Error && error.message.startsWith("Restore target")) throw error;

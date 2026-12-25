@@ -9,8 +9,8 @@ import {
   listSqliteRollbackFiles,
   type SqliteRollbackFileInspection
 } from "./sqlite-backup.js";
-import { mkdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, realpath } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   inspectSqliteFilesystemLock,
   withSqliteFilesystemLock,
@@ -22,6 +22,12 @@ import {
   type SqliteBackupGenerationInspection,
   type SqliteBackupTemporaryFileInspection
 } from "./sqlite-backup-rotation.js";
+
+
+async function resolveEntryPath(path: string): Promise<string> {
+  const absolute = resolve(path);
+  return join(await realpath(dirname(absolute)), basename(absolute));
+}
 
 export interface SqliteRecoveryManagerOptions {
   readonly prefix?: string;
@@ -76,11 +82,14 @@ export class SqliteRecoveryManager {
       throw new TypeError("targetPath must be a non-empty path when supplied.");
     }
     const rotationLockPath = join(resolve(this.#directoryPath), "." + this.#prefix + ".rotation.lock");
-    const targetLockPath = targetPath === undefined ? null : resolve(targetPath) + ".shakeflake-operation.lock";
+    const resolvedTargetPath = targetPath === undefined ? null : await resolveEntryPath(targetPath);
+    const targetLockPath = resolvedTargetPath === null
+      ? null
+      : resolvedTargetPath + ".shakeflake-operation.lock";
     const [backupDirectory, restore, rollbackFiles, rotationLock, targetLock] = await Promise.all([
       inspectSqliteBackupDirectoryConsistent(this.#directoryPath, { prefix: this.#prefix }),
-      targetPath === undefined ? Promise.resolve(null) : inspectSqliteBackupRestoreState(targetPath),
-      targetPath === undefined ? Promise.resolve(null) : listSqliteRollbackFiles(targetPath),
+      resolvedTargetPath === null ? Promise.resolve(null) : inspectSqliteBackupRestoreState(resolvedTargetPath),
+      resolvedTargetPath === null ? Promise.resolve(null) : listSqliteRollbackFiles(resolvedTargetPath),
       inspectSqliteFilesystemLock(rotationLockPath),
       targetLockPath === null ? Promise.resolve(null) : inspectSqliteFilesystemLock(targetLockPath)
     ]);

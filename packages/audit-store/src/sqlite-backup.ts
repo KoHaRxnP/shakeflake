@@ -542,7 +542,7 @@ async function recoverSqliteBackupRestoreUnlocked(
   assertPath(targetPath, "targetPath");
   // The public entry point resolves this path before acquiring the target lock.
   // Do not resolve again here: lock and mutations must share one pinned path.
-  const target = await resolveEntryPath(targetPath);
+  const target = resolve(targetPath);
   const journalPath = target + ".restore-journal.json";
   if (!await exists(journalPath)) {
     // No target move can occur before the initial journal rename completes.
@@ -740,7 +740,7 @@ export async function inspectSqliteBackupRestoreState(
   targetPath: string
 ): Promise<SqliteBackupRestoreState> {
   assertPath(targetPath, "targetPath");
-  const target = resolve(targetPath);
+  const target = await resolveEntryPath(targetPath);
   const journalPath = target + ".restore-journal.json";
   if (!await exists(journalPath)) {
     return Object.freeze({

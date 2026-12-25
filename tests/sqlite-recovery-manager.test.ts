@@ -1421,8 +1421,14 @@ describe("SQLite recovery manager diagnostics", () => {
       "." + generationId + ".sqlite.backup-92345678-1234-4234-8234-923456789abc.tmp"
     );
     const fs = await import("node:fs/promises");
-    await fs.writeFile(stagingPath, "");
-    await fs.truncate(stagingPath, Number.MAX_SAFE_INTEGER + 1);
+    const handle = await fs.open(stagingPath, "w");
+    try {
+      // A single-byte write at the largest accepted file offset creates a
+      // sparse file whose resulting size is one byte beyond safe integer range.
+      await handle.write(Buffer.from([0]), 0, 1, Number.MAX_SAFE_INTEGER);
+    } finally {
+      await handle.close();
+    }
 
     const manager = new SqliteRecoveryManager(backupDirectory, { prefix: "managed" });
     const snapshot = await manager.inspect();

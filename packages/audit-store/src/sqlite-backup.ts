@@ -231,8 +231,10 @@ async function assertSqliteIntegrityStable(path: string, expectedDigest?: string
 }
 
 /**
- * Create a consistent SQLite online backup, verify SQLite integrity, and write
- * a SHA-256 sidecar manifest. The manifest detects later byte-level changes;
+ * Create a SQLite online backup, verify SQLite integrity, and write a SHA-256
+ * sidecar manifest. Source-connection writes during backup may be reflected in
+ * the result; callers needing a fixed application snapshot must quiesce writes.
+ * The manifest detects later byte-level changes;
  * it is not signed and must be stored in a separately trusted location if an
  * attacker may modify both files.
  */

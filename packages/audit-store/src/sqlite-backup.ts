@@ -594,6 +594,20 @@ async function recoverSqliteBackupRestoreUnlocked(
   }
 
   if (targetExists && await matchesManifest(target, journal.manifest)) {
+    // The installed target is sufficient to complete recovery. Only advertise
+    // a retained rollback path when that candidate independently passes
+    // SQLite integrity validation; preserve an invalid artifact for inspection.
+    let retainedRollbackPath: string | null = null;
+    let rollbackWarning: string | null = null;
+    if (journal.hadPreviousTarget && rollbackExists) {
+      try {
+        const rollbackDigest = await hashFile(journal.rollbackPath);
+        await assertSqliteIntegrityStable(journal.rollbackPath, rollbackDigest);
+        retainedRollbackPath = journal.rollbackPath;
+      } catch {
+        rollbackWarning = "The installed target is valid, but the retained rollback candidate failed SQLite integrity validation and was preserved for manual inspection.";
+      }
+    }
     try { if (stagedExists) await unlink(journal.stagedPath); } catch { /* retained for manual cleanup */ }
     await unlink(journalPath);
     await syncDirectory(dirname(target));
@@ -601,8 +615,8 @@ async function recoverSqliteBackupRestoreUnlocked(
     return Object.freeze({
       status: "completed",
       targetPath: target,
-      rollbackPath: journal.hadPreviousTarget && rollbackExists ? journal.rollbackPath : null,
-      reason: null
+      rollbackPath: retainedRollbackPath,
+      reason: rollbackWarning
     });
   }
 

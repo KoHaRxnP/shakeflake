@@ -813,7 +813,7 @@ async function restoreSqliteBackupUnlocked(
   }
 
   // Verify the source before creating or moving any target-side files.
-  const manifest = await verifySqliteBackup(source, manifestPath);
+  const manifest = await verifySqliteBackup(source, manifestPathResolved);
   const targetDirectory = dirname(target);
   const token = randomUUID();
   const stagedPath = join(targetDirectory, "." + basename(target) + ".restore-" + token + ".tmp");

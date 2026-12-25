@@ -39,6 +39,53 @@ describe("SQLite restore journal publication failures", () => {
     return { targetPath, backupPath: generation.destinationPath, manifestPath: generation.manifestPath };
   }
 
+  it("syncs the directory when rollback finally cleanup succeeds after an orphan-scan unlink failure", async () => {
+    const { targetPath, backupPath } = await fixture();
+    const firstRestore = await restoreSqliteBackup(backupPath, targetPath);
+    const rollbackPath = firstRestore.rollbackPath!;
+    const originalUnlink = fsPromises.unlink.bind(fsPromises);
+    const originalOpen = fsPromises.open.bind(fsPromises);
+    let manifestPath: string | undefined;
+    let unlinkAttempts = 0;
+    let directorySyncs = 0;
+
+    vi.spyOn(fsPromises, "unlink").mockImplementation(async path => {
+      if (typeof path === "string" && path.includes(".target.sqlite.rollback-manifest-")) {
+        manifestPath = path;
+        unlinkAttempts++;
+        if (unlinkAttempts === 1) {
+          throw Object.assign(new Error("injected orphan scan manifest unlink failure"), { code: "EIO" });
+        }
+      }
+      return originalUnlink(path);
+    });
+    vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      if (args[0] !== directory) return handle;
+      return new Proxy(handle, {
+        get(target, property) {
+          if (property === "sync") {
+            return async () => {
+              directorySyncs++;
+              return target.sync();
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+      });
+    });
+
+    await expect(rollbackSqliteBackup(targetPath, rollbackPath)).resolves.toMatchObject({
+      restoredPath: targetPath,
+      integrity: "ok"
+    });
+    expect(unlinkAttempts).toBe(2);
+    expect(directorySyncs).toBeGreaterThan(0);
+    expect(manifestPath).toBeDefined();
+    await expect(fsPromises.access(manifestPath!)).rejects.toThrow();
+  });
+
   it("leaves a failed rollback manifest cleanup recoverable when restore is rejected before journaling", async () => {
     const { targetPath, backupPath } = await fixture();
     const firstRestore = await restoreSqliteBackup(backupPath, targetPath);

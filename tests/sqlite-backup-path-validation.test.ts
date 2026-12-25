@@ -82,7 +82,7 @@ describe("SQLite backup path validation", () => {
     await backupSqliteDatabase(source, backupPath);
     await link(backupPath, hardLinkedManifest);
 
-    await expect(verifySqliteBackup(backupPath, hardLinkedManifest))\n      .rejects.toThrow("The backup database and The backup manifest must refer to distinct files.");
+    await expect(verifySqliteBackup(backupPath, hardLinkedManifest))\n      .rejects.toThrow("backup database and backup manifest must refer to distinct files.");
   });
 
   it("rejects a restore target hard-linked to the backup without changing either path", async () => {
@@ -98,7 +98,7 @@ describe("SQLite backup path validation", () => {
     const sourceBytes = await readFile(backupPath);
 
     await expect(restoreSqliteBackup(backupPath, targetPath))
-      .rejects.toThrow("The backup database and The restore target must refer to distinct files.");
+      .rejects.toThrow("backup database and restore target must refer to distinct files.");
 
     expect(await readFile(backupPath)).toEqual(sourceBytes);
     expect(await readFile(targetPath)).toEqual(sourceBytes);
@@ -118,7 +118,7 @@ describe("SQLite backup path validation", () => {
     const manifestBytes = await readFile(manifestPath);
 
     await expect(restoreSqliteBackup(backupPath, targetPath))
-      .rejects.toThrow("The backup manifest and The restore target must refer to distinct files.");
+      .rejects.toThrow("backup manifest and restore target must refer to distinct files.");
 
     expect(await readFile(manifestPath)).toEqual(manifestBytes);
     expect(await readFile(targetPath)).toEqual(manifestBytes);

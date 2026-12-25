@@ -405,6 +405,47 @@ describe("SQLite backup generation retention", () => {
     expect(remaining.every(item => item.status === "verified")).toBe(true);
   });
 
+  it("does not prune a generation while its target operation lock is held", async () => {
+    await setup();
+    const first = await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });
+    const targetLockPath = first.destinationPath + ".shakeflake-operation.lock";
+    let release!: () => void;
+    let acquired!: () => void;
+    const ready = new Promise<void>(resolveReady => { acquired = resolveReady; });
+    const gate = new Promise<void>(resolveGate => { release = resolveGate; });
+    const targetOperation = withSqliteFilesystemLock(targetLockPath, async () => {
+      acquired();
+      await gate;
+    });
+
+    try {
+      await ready;
+      await expect(createSqliteBackupGeneration(database!, directory!, {
+        prefix: "test",
+        retain: 1
+      })).rejects.toMatchObject({
+        name: "SqliteBackupGenerationRetentionError",
+        errors: [expect.objectContaining({
+          name: "SqliteBackupGenerationRemovalError",
+          failedStage: "database",
+          databaseRemoved: false
+        })]
+      });
+      await expect(readFile(first.destinationPath)).resolves.toBeInstanceOf(Buffer);
+      await expect(readFile(first.manifestPath)).resolves.toBeInstanceOf(Buffer);
+    } finally {
+      release();
+      await targetOperation;
+    }
+
+    const retried = await createSqliteBackupGeneration(database!, directory!, {
+      prefix: "test",
+      retain: 1
+    });
+    expect(retried.removedGenerations).toContain(first.generationId + ".sqlite");
+    await expect(readFile(first.destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("provides a consistent listing only when the rotation lock is available", async () => {
     await setup();
     await createSqliteBackupGeneration(database!, directory!, { prefix: "test" });

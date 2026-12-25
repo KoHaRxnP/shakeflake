@@ -1279,7 +1279,7 @@ describe("SQLite restore journal publication failures", () => {
     vi.mocked(fsPromises.open).mockRestore();
     const recovered = await recoverSqliteBackupRestore(targetPath);
     expect(recovered).toMatchObject({ status: "completed", reason: null });
-    expect(recovered.rollbackPath).toMatch(/\\.sqlite\\.rollback-[0-9a-f-]{36}\\.sqlite$/);
+    expect(recovered.rollbackPath).toMatch(/\.sqlite\.rollback-[0-9a-f-]{36}\.sqlite$/);
     await expect(fsPromises.access(recovered.rollbackPath!)).resolves.toBeUndefined();
     await expect(fsPromises.access(journalPath)).rejects.toThrow();
   });

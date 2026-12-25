@@ -1195,10 +1195,13 @@ describe("SQLite restore journal publication failures", () => {
           if (property === "sync") {
             return async () => {
               if (!injected) {
-                const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as { phase: string };
-                if (journal.phase === "previous-moved") {
+                const journalExists = await fsPromises.access(journalPath).then(() => true, () => false);
+                if (journalExists) {
+                  const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as { phase: string };
+                  if (journal.phase === "previous-moved") {
                   injected = true;
-                  throw Object.assign(new Error("injected previous-moved journal directory sync failure"), { code: "EIO" });
+                    throw Object.assign(new Error("injected previous-moved journal directory sync failure"), { code: "EIO" });
+                  }
                 }
               }
               return target.sync();
@@ -1245,10 +1248,13 @@ describe("SQLite restore journal publication failures", () => {
           if (property === "sync") {
             return async () => {
               if (!injected) {
-                const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as { phase: string };
-                if (journal.phase === "installed") {
+                const journalExists = await fsPromises.access(journalPath).then(() => true, () => false);
+                if (journalExists) {
+                  const journal = JSON.parse(await fsPromises.readFile(journalPath, "utf8")) as { phase: string };
+                  if (journal.phase === "installed") {
                   injected = true;
-                  throw Object.assign(new Error("injected installed journal directory sync failure"), { code: "EIO" });
+                    throw Object.assign(new Error("injected installed journal directory sync failure"), { code: "EIO" });
+                  }
                 }
               }
               return target.sync();

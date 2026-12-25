@@ -540,7 +540,7 @@ async function recoverSqliteBackupRestoreUnlocked(
   targetPath: string
 ): Promise<SqliteBackupRestoreRecoveryResult> {
   assertPath(targetPath, "targetPath");
-  const target = resolve(targetPath);
+  const target = await resolveEntryPath(targetPath);
   const journalPath = target + ".restore-journal.json";
   if (!await exists(journalPath)) {
     // No target move can occur before the initial journal rename completes.
@@ -712,11 +712,11 @@ async function recoverSqliteBackupRestoreUnlocked(
   });
 }
 
-export function recoverSqliteBackupRestore(
+export async function recoverSqliteBackupRestore(
   targetPath: string
 ): Promise<SqliteBackupRestoreRecoveryResult> {
   assertPath(targetPath, "targetPath");
-  const target = resolve(targetPath);
+  const target = await resolveEntryPath(targetPath);
   return withSqliteFilesystemLock(target + ".shakeflake-operation.lock", () =>
     recoverSqliteBackupRestoreUnlocked(target)
   );
@@ -914,14 +914,16 @@ async function restoreSqliteBackupUnlocked(
  * The rollback file is retained; the current target is preserved as a new
  * rollback file by the ordinary restore journal protocol.
  */
-export function rollbackSqliteBackup(
+export async function rollbackSqliteBackup(
   targetPath: string,
   rollbackPath: string
 ): Promise<SqliteBackupRestoreResult> {
   assertPath(targetPath, "targetPath");
   assertPath(rollbackPath, "rollbackPath");
-  const target = resolve(targetPath);
-  const source = resolve(rollbackPath);
+  const [target, source] = await Promise.all([
+    resolveEntryPath(targetPath),
+    resolveEntryPath(rollbackPath)
+  ]);
   if (target === source || dirname(target) !== dirname(source)) {
     throw new TypeError("Rollback source must be a distinct rollback file beside the target.");
   }

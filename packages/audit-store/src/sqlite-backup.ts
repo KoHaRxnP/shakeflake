@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { access, copyFile, lstat, link, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { backup, DatabaseSync } from "node:sqlite";
@@ -352,8 +353,10 @@ async function writeRestoreJournal(
   options: { readonly createOnly?: boolean } = {}
 ): Promise<DirectorySyncStatus> {
   const temporary = path + ".tmp-" + randomUUID();
+  let temporaryCreated = false;
   try {
     await writeFile(temporary, JSON.stringify(journal) + "\n", { flag: "wx" });
+    temporaryCreated = true;
     await syncFile(temporary);
     if (options.createOnly) {
       // link() publishes the fully synced file atomically without replacing an
@@ -365,7 +368,11 @@ async function writeRestoreJournal(
     }
     return await syncDirectory(dirname(resolve(path)));
   } catch (error) {
-    try { await unlink(temporary); } catch { /* best-effort temporary-file cleanup */ }
+    // Only remove a temporary entry after exclusive creation succeeded. If wx
+    // failed with EEXIST, the pre-existing occupant is not ours to delete.
+    if (temporaryCreated) {
+      try { await unlink(temporary); } catch { /* best-effort temporary-file cleanup */ }
+    }
     throw error;
   }
 }
@@ -823,6 +830,7 @@ async function restoreSqliteBackupUnlocked(
   let previousMoved = false;
   let hadPreviousTarget = false;
   let journalWritten = false;
+  let stagedCreated = false;
 
   try {
     // A live WAL/SHM pair can contain state not represented by the main file.
@@ -836,7 +844,10 @@ async function restoreSqliteBackupUnlocked(
       }
     }
 
-    await copyFile(source, stagedPath);
+    // UUID names are collision-resistant, but still use exclusive creation
+    // so a pre-existing occupant is never overwritten.
+    await copyFile(source, stagedPath, constants.COPYFILE_EXCL);
+    stagedCreated = true;
     await syncFile(stagedPath);
     // Bind the staged bytes to the exact manifest snapshot verified above.
     // Re-reading manifestPath here would permit a manifest replacement between
@@ -902,7 +913,7 @@ async function restoreSqliteBackupUnlocked(
     });
   } finally {
     // If a journal exists, leave staged/rollback files intact for explicit recovery.
-    if (!journalWritten) {
+    if (!journalWritten && stagedCreated) {
       try { await unlink(stagedPath); } catch { /* staged file may already have been renamed */ }
     }
   }
@@ -952,12 +963,16 @@ export function rollbackSqliteBackup(
       pagesCopied: 0,
       sha256: digest
     });
+    let manifestCreated = false;
     try {
       await writeFile(manifestPath, JSON.stringify(manifest) + "\n", { flag: "wx" });
+      manifestCreated = true;
       await syncFile(manifestPath);
       return await restoreSqliteBackupUnlocked(source, target, manifestPath);
     } finally {
-      try { await unlink(manifestPath); } catch { /* best-effort temporary manifest cleanup */ }
+      if (manifestCreated) {
+        try { await unlink(manifestPath); } catch { /* best-effort temporary manifest cleanup */ }
+      }
     }
     });
   });
